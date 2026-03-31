@@ -1,0 +1,13 @@
+.venv/
+venv/
+.env
+.env.*
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+trace_logs/
+.superag_context/
+data_hybrid/
+*.zip
+backup/

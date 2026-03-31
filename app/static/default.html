@@ -1,0 +1,3326 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SupeRAG — Fala Gaiotto</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Space+Grotesk:wght@300;400;500;600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                screens: {
+                    sm: '640px',
+                    md: '768px',
+                    lg: '900px',
+                    xl: '1280px',
+                    '2xl': '1536px',
+                },
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#eef9ff', 100: '#d8f1ff', 200: '#b9e8ff', 300: '#89dbff',
+                            400: '#51c5ff', 500: '#29a7ff', 600: '#1189f5', 700: '#0a6fd4',
+                            800: '#0f5cac', 900: '#134e87', 950: '#0e3052',
+                        },
+                        surface: {
+                            900: '#0a0e17', 800: '#0f1520', 700: '#151d2e',
+                            600: '#1c2640', 500: '#243052',
+                        }
+                    },
+                    fontFamily: {
+                        mono: ['JetBrains Mono', 'monospace'],
+                        display: ['Space Grotesk', 'sans-serif'],
+                        body: ['DM Sans', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background: #0a0e17; }
+        .glow { box-shadow: 0 0 40px rgba(41, 167, 255, 0.08); }
+        .glow-border { border: 1px solid rgba(41, 167, 255, 0.15); }
+        .chat-bubble-user { background: linear-gradient(135deg, #0f5cac 0%, #134e87 100%); }
+        .chat-bubble-ai { background: linear-gradient(135deg, #151d2e 0%, #1c2640 100%); border: 1px solid rgba(41, 167, 255, 0.1); }
+        .pulse-dot { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+        .fade-in { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        .typing-indicator span { animation: typing 1.4s infinite; }
+        .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+        .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes typing { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-4px); } }
+        .scrollbar-thin::-webkit-scrollbar { width: 4px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: rgba(41, 167, 255, 0.2); border-radius: 2px; }
+        .grid-bg { background-image: radial-gradient(circle at 1px 1px, rgba(41,167,255,0.04) 1px, transparent 0); background-size: 32px 32px; }
+        .source-tag { font-family: 'JetBrains Mono', monospace; font-size: 0.65rem; }
+        input[type="file"]::file-selector-button {
+            background: #0f5cac; color: white; border: none; padding: 6px 16px;
+            border-radius: 6px; cursor: pointer; font-family: 'DM Sans'; font-size: 0.8rem;
+        }
+        input[type="file"]::file-selector-button:hover { background: #1189f5; }
+        .source-below-threshold { opacity: 0.55; border-style: dashed !important; border-color: rgba(248,113,113,0.25) !important; }
+
+        :root { --sidebar-open-width: 20rem; --sidebar-collapsed-width: 5.25rem; }
+        .app-shell { padding-left: 0; transition: padding-left .22s ease; }
+        @media (min-width: 900px) {
+            .app-shell { padding-left: var(--sidebar-open-width); }
+            body.sidebar-collapsed .app-shell { padding-left: var(--sidebar-collapsed-width); }
+        }
+
+        .super-sidebar-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(3,6,14,0.62);
+            backdrop-filter: blur(3px);
+            z-index: 180;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity .2s ease;
+        }
+        body.sidebar-mobile-open .super-sidebar-backdrop { opacity: 1; pointer-events: auto; }
+
+        .super-sidebar {
+            position: fixed;
+            inset: 0 auto 0 0;
+            width: min(88vw, var(--sidebar-open-width));
+            background: rgba(10,14,23,0.97);
+            border-right: 1px solid rgba(41,167,255,0.12);
+            backdrop-filter: blur(24px);
+            z-index: 190;
+            display: flex;
+            flex-direction: column;
+            transform: translateX(-102%);
+            transition: transform .22s ease, width .22s ease;
+        }
+        body.sidebar-mobile-open .super-sidebar { transform: translateX(0); }
+        @media (min-width: 900px) {
+            .super-sidebar { width: var(--sidebar-open-width); transform: translateX(0); }
+            body.sidebar-collapsed .super-sidebar { width: var(--sidebar-collapsed-width); }
+        }
+
+        .side-section-btn {
+            width: 100%;
+            text-align: left;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            color: #94a3b8;
+            transition: all .2s ease;
+        }
+        .side-section-btn:hover, .side-section-btn.active { background: rgba(41,167,255,0.10); color: #e2e8f0; }
+
+        .side-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            font-size: 11px;
+            font-family: 'JetBrains Mono', monospace;
+            background: rgba(41,167,255,0.08);
+            color: #7dd3fc;
+        }
+
+        .side-card {
+            border: 1px solid rgba(41,167,255,0.10);
+            background: rgba(15,21,32,0.9);
+            border-radius: 14px;
+            padding: 12px;
+        }
+
+        .side-list-item {
+            padding: 10px 12px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all .2s ease;
+            border: 1px solid rgba(255,255,255,0.04);
+            background: rgba(15,21,32,0.55);
+        }
+        .side-list-item:hover, .side-list-item.active { background: rgba(41,167,255,0.08); border-color: rgba(41,167,255,0.18); }
+
+        .sidebar-scroll::-webkit-scrollbar { width: 5px; }
+        .sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(41,167,255,0.18); border-radius: 999px; }
+
+        .sidebar-label, .sidebar-search-wrap, .sidebar-quick-row, .sidebar-section-grid, .sidebar-footer-meta, .sidebar-panel-body { transition: opacity .18s ease; }
+        @media (min-width: 900px) {
+            body.sidebar-collapsed .sidebar-label,
+            body.sidebar-collapsed .sidebar-search-wrap,
+            body.sidebar-collapsed .sidebar-quick-row,
+            body.sidebar-collapsed .sidebar-footer-meta,
+            body.sidebar-collapsed .sidebar-panel-body,
+            body.sidebar-collapsed .sidebar-section-grid { display: none !important; }
+            body.sidebar-collapsed .sidebar-icon-only { justify-content: center; }
+            body.sidebar-collapsed .super-sidebar .compact-center { justify-content: center; }
+        }
+
+        .folder-children { padding-left: 10px; border-left: 1px dashed rgba(41,167,255,0.12); margin-top: 8px; }
+        .folder-toggle { transition: transform .18s ease; }
+        .folder-toggle.open { transform: rotate(90deg); }
+
+        .side-mini-btn {
+            font-size: 11px;
+            font-family: 'JetBrains Mono', monospace;
+            color: #94a3b8;
+            padding: 4px 8px;
+            border-radius: 9999px;
+            background: rgba(255,255,255,0.04);
+        }
+        .side-mini-btn:hover { color: #e2e8f0; background: rgba(41,167,255,0.12); }
+
+        .side-danger-btn {
+            font-size: 11px;
+            font-family: 'JetBrains Mono', monospace;
+            color: rgba(248,113,113,0.75);
+            padding: 4px 8px;
+            border-radius: 9999px;
+            background: rgba(239,68,68,0.06);
+        }
+        .side-danger-btn:hover { color: rgba(252,165,165,1); background: rgba(239,68,68,0.12); }
+
+        .sidebar-empty-copy { color: #6b7280; font-size: 12px; line-height: 1.45; }
+        .mobile-side-trigger { display: inline-flex; }
+        @media (min-width: 900px) { .mobile-side-trigger { display: none; } }
+
+        #mobile-sources-toggle-row { display: none; }
+        #sources-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(3, 6, 14, 0.62);
+            backdrop-filter: blur(3px);
+            z-index: 120;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity .22s ease;
+        }
+        #sources-overlay.open { opacity: 1; pointer-events: auto; }
+
+        @media (max-width: 899px) {
+            #mobile-sources-toggle-row { display: flex; }
+
+            #sources-drawer {
+                position: fixed;
+                top: 0;
+                right: 0;
+                width: min(88vw, 380px);
+                height: 100dvh;
+                z-index: 130;
+                transform: translateX(102%);
+                transition: transform .24s ease;
+                box-shadow: -10px 0 30px rgba(0,0,0,.35);
+                border-left: 1px solid rgba(41,167,255,0.14);
+                border-radius: 0;
+            }
+
+            #sources-drawer.open { transform: translateX(0); }
+            #sources-drawer .sources-mobile-close { display: inline-flex; }
+            #sources-drawer .sources-desktop-title { font-size: 0.92rem; }
+        }
+
+        @media (min-width: 900px) {
+            #sources-overlay { display: none !important; }
+
+            #sources-drawer {
+                position: static !important;
+                top: auto !important;
+                right: auto !important;
+                width: 20rem !important;
+                height: auto !important;
+                transform: none !important;
+                box-shadow: none !important;
+                border-radius: 1rem !important;
+            }
+
+            #sources-drawer .sources-mobile-close { display: none !important; }
+            #mobile-sources-toggle-row { display: none !important; }
+        }
+
+        .config-popover { position: relative; }
+        .config-popover-panel {
+            position: absolute;
+            top: calc(100% + 8px);
+            left: 0;
+            min-width: 19rem;
+            max-width: min(28rem, calc(100vw - 2rem));
+            max-height: min(70vh, 32rem);
+            overflow-y: auto;
+            background: rgba(15,21,32,0.98);
+            border: 1px solid rgba(41,167,255,0.14);
+            border-radius: 14px;
+            padding: 12px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.35);
+            z-index: 110;
+            display: none;
+        }
+        .config-popover-panel.open {
+            display: block;
+            animation: fadeIn 0.18s ease-out;
+        }
+
+        body.sidebar-mobile-open .config-popover-panel {
+            display: none !important;
+        }
+
+        @media (max-width: 899px) {
+            .config-popover-panel {
+                position: fixed;
+                left: 1rem !important;
+                right: 1rem !important;
+                top: 6.25rem !important;
+                width: auto !important;
+                max-width: none !important;
+                min-width: 0 !important;
+                max-height: calc(100dvh - 8rem);
+                z-index: 120;
+            }
+        }
+
+        .namespace-chip {
+            display:inline-flex;
+            align-items:center;
+            gap:6px;
+            padding:4px 8px;
+            border-radius:9999px;
+            background: rgba(41,167,255,0.10);
+            color:#7dd3fc;
+            font-size:11px;
+            font-family:'JetBrains Mono', monospace;
+        }
+
+        .approach-helper {
+            font-size: 11px;
+            line-height: 1.35;
+            color: #6b7280;
+            margin-top: 4px;
+            max-width: 22rem;
+        }
+
+        .approach-option {
+            display:flex;
+            align-items:flex-start;
+            gap:10px;
+            padding:10px 12px;
+            border-radius:14px;
+            border:1px solid rgba(255,255,255,0.04);
+            background: rgba(15,21,32,0.55);
+            cursor:pointer;
+            transition: all .18s ease;
+        }
+        .approach-option:hover {
+            background: rgba(41,167,255,0.08);
+            border-color: rgba(41,167,255,0.16);
+        }
+        .approach-option.selected {
+            background: rgba(41,167,255,0.12);
+            border-color: rgba(41,167,255,0.26);
+            box-shadow: 0 0 0 1px rgba(41,167,255,0.08) inset;
+        }
+        .approach-option input { margin-top:3px; accent-color:#29a7ff; }
+        .approach-option b { color: #e5edf8; display:block; }
+        .approach-option span { color:#94a3b8; font-size:12px; line-height:1.35; display:block; margin-top:2px; }
+
+        .compare-card {
+            border:1px solid rgba(41,167,255,0.12);
+            background: rgba(15,21,32,0.65);
+            border-radius: 16px;
+            padding: 12px;
+            margin-top: 10px;
+        }
+        .compare-card.best { border-color: rgba(34,197,94,0.3); box-shadow: 0 0 0 1px rgba(34,197,94,0.12) inset; }
+
+        .toast {
+            position: fixed;
+            right: 20px;
+            bottom: 20px;
+            z-index: 120;
+            min-width: 240px;
+            max-width: 380px;
+            border-radius: 14px;
+            padding: 12px 14px;
+            font-size: 13px;
+            line-height: 1.45;
+            box-shadow: 0 12px 30px rgba(0,0,0,.35);
+            border: 1px solid rgba(255,255,255,0.08);
+            animation: fadeIn 0.2s ease-out;
+        }
+        .toast.error { background: rgba(127,29,29,0.96); color: #fecaca; border-color: rgba(248,113,113,0.18); }
+        .toast.success { background: rgba(6,78,59,0.96); color: #bbf7d0; border-color: rgba(52,211,153,0.18); }
+        .toast.info { background: rgba(15,23,42,0.96); color: #cbd5e1; border-color: rgba(96,165,250,0.18); }
+
+        .line-clamp-2 {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        .line-clamp-4 {
+            display: -webkit-box;
+            -webkit-line-clamp: 4;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body class="font-body text-gray-200 min-h-screen grid-bg">
+    <div class="super-sidebar-backdrop" id="sidebar-backdrop"></div>
+
+    <aside class="super-sidebar" id="super-sidebar">
+        <div class="px-4 py-4 border-b border-brand-500/10 flex items-center gap-3 compact-center">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center glow sidebar-icon-only">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                </svg>
+            </div>
+            <div class="sidebar-label min-w-0 flex-1">
+                <div class="font-display font-bold text-white">SupeRAG Workspace</div>
+                <div class="text-[0.62rem] uppercase tracking-[0.22em] font-mono text-brand-400/80">projects · chats · runs</div>
+            </div>
+            <button id="sidebar-close-mobile" class="lg:hidden text-gray-500 hover:text-white p-2 rounded-lg hover:bg-surface-700/50" title="Fechar painel">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+            <button id="sidebar-toggle" class="hidden lg:inline-flex text-gray-500 hover:text-white p-2 rounded-lg hover:bg-surface-700/50" title="Recolher/expandir sidebar">
+                <svg class="w-4 h-4" id="sidebar-toggle-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                </svg>
+            </button>
+        </div>
+
+        <div class="p-4 border-b border-brand-500/10 space-y-3">
+            <button id="sidebar-new-chat" class="w-full bg-brand-600 hover:bg-brand-500 text-white rounded-xl px-4 py-3 text-sm font-medium flex items-center justify-center gap-2 sidebar-icon-only">
+                <span>+</span><span class="sidebar-label">Novo chat</span>
+            </button>
+
+            <div class="relative sidebar-search-wrap">
+                <input id="sidebar-search" type="text" placeholder="Procurar chats, projetos..." class="w-full bg-surface-700 text-sm text-gray-200 rounded-xl px-4 py-2.5 border border-brand-500/10 placeholder-gray-600 focus:outline-none focus:border-brand-500/30">
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 sidebar-quick-row">
+                <button id="sidebar-create-project" class="side-card text-xs font-medium text-brand-300">Novo projeto</button>
+                <button id="sidebar-open-codex" class="side-card text-xs font-medium text-emerald-300">Codex</button>
+            </div>
+        </div>
+
+        <div class="p-3 border-b border-brand-500/10 grid grid-cols-2 gap-2 text-xs font-medium sidebar-section-grid">
+            <button class="side-section-btn active" data-side-panel="projects">Projetos</button>
+            <button class="side-section-btn" data-side-panel="chats">Chats</button>
+            <button class="side-section-btn" data-side-panel="runs">Runs</button>
+            <button class="side-section-btn" data-side-panel="images">Imagens</button>
+            <button class="side-section-btn" data-side-panel="codex">Codex</button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto sidebar-scroll p-3 space-y-3">
+            <div id="sidebar-panel-projects" class="sidebar-panel space-y-3"></div>
+            <div id="sidebar-panel-chats" class="sidebar-panel hidden space-y-3"></div>
+            <div id="sidebar-panel-runs" class="sidebar-panel hidden space-y-3"></div>
+            <div id="sidebar-panel-images" class="sidebar-panel hidden space-y-3"></div>
+
+            <div id="sidebar-panel-codex" class="sidebar-panel hidden space-y-3">
+                <div class="side-card sidebar-panel-body">
+                    <div class="text-xs font-mono text-gray-500 mb-2">Codex é o workspace de engenharia</div>
+                    <div class="text-sm text-gray-400 leading-relaxed mb-3">
+                        Use este espaço para revisão de código, patches, comparações, rastreamento técnico e navegação operacional do projeto.
+                    </div>
+                    <div class="space-y-2 text-sm">
+                        <button onclick="showView('api')" class="side-section-btn">API playground</button>
+                        <button onclick="showView('skills')" class="side-section-btn">Skills & tools</button>
+                        <button onclick="showView('manage')" class="side-section-btn">Bases e fontes</button>
+                        <button onclick="showView('prompts')" class="side-section-btn">Prompt policies</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="border-t border-brand-500/10 p-3 sidebar-footer-meta">
+            <div class="text-[0.7rem] font-mono text-gray-500">Projetos compartilham memória entre chats do mesmo escopo.</div>
+        </div>
+    </aside>
+
+    <div class="app-shell">
+        <header class="sticky top-0 z-50 backdrop-blur-xl bg-surface-900/80 border-b border-brand-500/10">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <button id="sidebar-open-mobile" class="mobile-side-trigger text-gray-400 hover:text-white p-2 rounded-lg hover:bg-surface-700/50" title="Abrir navegação">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+                        </svg>
+                    </button>
+                    <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center">
+                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="font-display font-bold text-lg text-white tracking-tight">SupeRAG</h1>
+                        <p class="text-[0.6rem] font-mono text-brand-400/70 tracking-widest uppercase">Deep Agents + Pinecone</p>
+                    </div>
+                </div>
+
+                <nav class="flex items-center gap-1">
+                    <button onclick="showView('chat')" id="tab-chat" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium transition-all active-tab">Chat</button>
+                    <button onclick="showView('ingest')" id="tab-ingest" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium transition-all">Ingestão</button>
+                    <button onclick="showView('prompts')" id="tab-prompts" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium transition-all">Prompts</button>
+                    <button onclick="showView('manage')" id="tab-manage" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium transition-all">Bases</button>
+                    <button onclick="showView('skills')" id="tab-skills" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium transition-all">Skills</button>
+                    <button onclick="showView('api')" id="tab-api" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium transition-all">API</button>
+                    <button onclick="showView('users')" id="tab-users" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium transition-all" style="display:none">Usuários</button>
+                </nav>
+
+                <div class="hidden sm:flex items-center gap-3">
+                    <div class="flex items-center gap-2">
+                        <div class="pulse-dot w-2 h-2 rounded-full bg-emerald-400"></div>
+                        <span class="text-xs font-mono text-gray-500" id="status-text">online</span>
+                    </div>
+                    <div class="h-4 w-px bg-gray-700"></div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-mono text-gray-400" id="header-user-info"></span>
+                        <button onclick="doLogout()" class="text-xs font-mono text-red-400/60 hover:text-red-400 transition-colors px-2 py-1 rounded-lg hover:bg-red-500/10" title="Sair">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            <section id="view-chat" class="view-section">
+                <div class="flex flex-col lg:flex-row gap-6 h-[calc(100vh-8rem)]">
+                    <div class="flex-1 flex flex-col glow-border rounded-2xl overflow-visible bg-surface-800/50 relative">
+                        <div class="px-4 py-3 border-b border-brand-500/10 flex flex-wrap items-center gap-3 relative z-[95] bg-surface-800/90 backdrop-blur-sm">
+                            <div class="config-popover">
+                                <button id="chat-namespace-toggle" type="button" class="bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-1.5 border border-brand-500/10 focus:outline-none focus:border-brand-500/30 flex items-center gap-2">
+                                    <span class="text-xs font-mono text-gray-500">namespaces</span>
+                                    <span id="chat-namespace-summary" class="text-sm text-gray-200">default</span>
+                                    <span class="text-xs text-gray-500">▾</span>
+                                </button>
+                                <div id="chat-namespace-panel" class="config-popover-panel">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="text-xs font-mono text-gray-500">Selecione um ou mais namespaces</span>
+                                        <button type="button" id="chat-namespace-close" class="text-xs text-gray-500 hover:text-white">fechar</button>
+                                    </div>
+                                    <div id="chat-namespace-options" class="space-y-2 max-h-56 overflow-y-auto"></div>
+                                </div>
+                            </div>
+
+                            <div id="chat-namespace-chips" class="flex flex-wrap items-center gap-2"></div>
+
+                            <label class="text-xs font-mono text-gray-500 ml-auto">modo:</label>
+                            <select id="chat-mode" class="bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-1.5 border border-brand-500/10 focus:outline-none focus:border-brand-500/30">
+                                <option value="agent">Deep Agent</option>
+                                <option value="simple">Simple RAG</option>
+                            </select>
+
+                            <label class="text-xs font-mono text-gray-500">escopo:</label>
+                            <select id="chat-retrieval-mode" class="bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-1.5 border border-brand-500/10 focus:outline-none focus:border-brand-500/30">
+                                <option value="auto">Auto</option>
+                                <option value="query">Consulta</option>
+                                <option value="namespace_summary">Resumo namespace</option>
+                                <option value="evidence">Evidências</option>
+                            </select>
+
+                            <label class="text-xs font-mono text-gray-500">top_k:</label>
+                            <input type="number" id="chat-topk" value="5" min="1" max="20" class="w-14 bg-surface-700 text-sm text-gray-300 rounded-lg px-2 py-1.5 border border-brand-500/10 focus:outline-none focus:border-brand-500/30 text-center">
+
+                            <div class="config-popover">
+                                <button id="approach-toggle" type="button" class="bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-1.5 border border-brand-500/10 focus:outline-none focus:border-brand-500/30 flex items-center gap-2">
+                                    <span class="text-xs font-mono text-gray-500">abordagem</span>
+                                    <span id="approach-summary" class="text-sm text-gray-200">Rerank</span>
+                                    <span class="text-xs text-gray-500">▾</span>
+                                </button>
+
+                                <div id="approach-helper" class="approach-helper">
+                                    Busca híbrida + rerank + resposta (sem recursão).
+                                </div>
+
+                                <div id="approach-panel" class="config-popover-panel" style="left:auto; right:0; min-width:24rem;">
+                                    <div class="space-y-3">
+                                        <label class="approach-option selected">
+                                            <input type="radio" name="chat-approach" value="rerank" checked data-label="Rerank" data-summary="Busca híbrida + rerank + resposta (sem recursão).">
+                                            <div>
+                                                <b>Rerank</b>
+                                                <span>Busca híbrida + rerank + resposta (sem recursão).</span>
+                                            </div>
+                                        </label>
+
+                                        <label class="approach-option">
+                                            <input type="radio" name="chat-approach" value="rag_rlm_rerank" data-label="RAG + RLM + rerank" data-summary="RAG + iteração/recursão (subcalls) para decompor perguntas.">
+                                            <div>
+                                                <b>RAG + RLM + rerank</b>
+                                                <span>RAG + iteração/recursão (subcalls) para decompor perguntas.</span>
+                                            </div>
+                                        </label>
+
+                                        <label class="approach-option">
+                                            <input type="radio" name="chat-approach" value="full_rlm_cag_graph_rerank" data-label="Full: RLM + CAG + Graph + rerank" data-summary="Claims + expansão por grafo + verificação com juiz.">
+                                            <div>
+                                                <b>Full: RLM + CAG + Graph + rerank</b>
+                                                <span>Claims + expansão por grafo + verificação com juiz.</span>
+                                            </div>
+                                        </label>
+
+                                        <label class="approach-option">
+                                            <input type="radio" name="chat-approach" value="hybrid_only" data-label="(baseline) Hybrid only" data-summary="Só busca híbrida (sem rerank, sem LLM) para diagnosticar indexação.">
+                                            <div>
+                                                <b>(baseline) Hybrid only</b>
+                                                <span>Só busca híbrida (sem rerank, sem LLM) para diagnosticar indexação.</span>
+                                            </div>
+                                        </label>
+
+                                        <label class="approach-option">
+                                            <input type="radio" name="chat-approach" value="full_adversarial" data-label="(extra) Full + adversarial verification" data-summary="RLM + juiz + tentativa de contra-evidência / limitações.">
+                                            <div>
+                                                <b>(extra) Full + adversarial verification</b>
+                                                <span>RLM + juiz + tentativa de contra-evidência / limitações.</span>
+                                            </div>
+                                        </label>
+                                    </div>
+
+                                    <div class="mt-3 flex flex-wrap items-center gap-4">
+                                        <label class="text-xs font-mono text-gray-400 flex items-center gap-2">
+                                            <input id="chat-compare" type="checkbox" class="accent-brand-500"> Compare
+                                        </label>
+                                        <label class="text-xs font-mono text-gray-400 flex items-center gap-2">
+                                            <input id="chat-kb-only" type="checkbox" class="accent-brand-500"> KB-only
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <label class="text-xs font-mono text-gray-500 flex items-center gap-1.5 ml-2 cursor-pointer select-none" title="Rerank: over-retrieve e re-ordenar por relevância via LLM">
+                                <input type="checkbox" id="chat-rerank" class="accent-brand-500 w-3.5 h-3.5 rounded cursor-pointer">
+                                <span>rerank legacy</span>
+                            </label>
+
+                            <label class="text-xs font-mono text-gray-500 ml-2">temp:</label>
+                            <input type="range" id="chat-temperature" min="0" max="100" value="70" class="w-16 h-1.5 accent-brand-500 cursor-pointer" oninput="document.getElementById('chat-temp-val').textContent = (this.value/100).toFixed(1)">
+                            <span id="chat-temp-val" class="text-xs font-mono text-gray-400 w-6 text-center">0.7</span>
+
+                            <label class="text-xs font-mono text-gray-500 ml-2">cosine:</label>
+                            <input type="range" id="chat-threshold" min="0" max="95" value="60" step="5" class="w-16 h-1.5 accent-amber-500 cursor-pointer" oninput="document.getElementById('chat-threshold-val').textContent = this.value + '%'">
+                            <span id="chat-threshold-val" class="text-xs font-mono text-amber-400/80 w-8 text-center">60%</span>
+                        </div>
+
+                        <select id="chat-namespace" class="hidden">
+                            <option value="default">default</option>
+                        </select>
+
+                        <div id="mobile-sources-toggle-row" class="px-4 py-2 border-b border-brand-500/10 items-center justify-between hidden">
+                            <div class="text-[0.7rem] font-mono text-gray-500">Chat prioritário no mobile</div>
+                            <button id="mobile-sources-toggle" class="inline-flex items-center gap-2 bg-surface-700 hover:bg-surface-600 text-gray-300 rounded-xl px-3 py-2 border border-brand-500/10 text-xs font-mono">
+                                <span id="mobile-sources-toggle-arrow">◀</span>
+                                <span>Fontes</span>
+                                <span id="mobile-sources-toggle-count" class="text-[0.65rem] text-brand-400">0</span>
+                            </button>
+                        </div>
+
+                        <div id="chat-messages" class="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-4">
+                            <div class="flex justify-center py-12">
+                                <div class="text-center">
+                                    <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-brand-500/20 to-brand-700/20 flex items-center justify-center glow-border">
+                                        <svg class="w-8 h-8 text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+                                        </svg>
+                                    </div>
+                                    <p class="font-display font-semibold text-white text-lg">Converse com seus documentos</p>
+                                    <p class="text-sm text-gray-500 mt-1">Selecione um ou mais namespaces e escolha a abordagem ideal para consultar sua base</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="p-4 border-t border-brand-500/10">
+                            <div id="chat-attachment-strip" class="hidden mb-2 flex flex-wrap items-center gap-2"></div>
+
+                            <div id="chat-image-preview" class="hidden mb-2 flex items-center gap-3">
+                                <div class="relative">
+                                    <img id="chat-image-thumb" class="w-20 h-20 object-cover rounded-lg border border-brand-500/20" alt="preview">
+                                    <button type="button" id="chat-image-remove" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-red-500/80 hover:bg-red-400 text-white text-xs flex items-center justify-center">&times;</button>
+                                </div>
+                                <div class="flex flex-col gap-1.5">
+                                    <span class="text-[0.65rem] font-mono text-gray-500">Imagem colada (Ctrl+V)</span>
+                                    <input type="text" id="chat-image-query" placeholder="Instruções para interpretação (opcional)" class="bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-1.5 border border-brand-500/10 focus:outline-none focus:border-brand-500/30 placeholder-gray-600 text-xs w-64">
+                                </div>
+                                <button type="button" id="chat-interpret" class="bg-cyan-600/80 hover:bg-cyan-500 text-white rounded-xl px-4 py-2.5 font-medium text-sm transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed ml-auto">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                                    </svg>
+                                    Interpretar
+                                </button>
+                            </div>
+
+                            <form id="chat-form" class="flex gap-3">
+                                <input type="file" id="chat-file" class="hidden" accept=".pdf,.pptx,.doc,.docx,.txt,.md" multiple>
+                                <button type="button" id="chat-file-trigger" class="bg-surface-700 hover:bg-surface-600 text-gray-400 hover:text-brand-400 rounded-xl px-3 py-3 border border-brand-500/10 transition-colors" title="Anexar documentos">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/>
+                                    </svg>
+                                </button>
+
+                                <input type="text" id="chat-input" placeholder="Faça uma pergunta sobre seus documentos..." class="flex-1 bg-surface-700 text-gray-200 rounded-xl px-4 py-3 border border-brand-500/10 focus:outline-none focus:border-brand-500/30 placeholder-gray-600 text-sm">
+
+                                <button type="button" id="chat-evaluate" class="hidden bg-amber-600/80 hover:bg-amber-500 text-white rounded-xl px-4 py-3 font-medium text-sm transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                    </svg>
+                                    Avaliar
+                                </button>
+
+                                <button type="submit" id="chat-submit" class="bg-brand-600 hover:bg-brand-500 text-white rounded-xl px-6 py-3 font-medium text-sm transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
+                                    </svg>
+                                    Enviar
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <aside id="sources-drawer" class="w-full lg:w-80 flex flex-col glow-border rounded-2xl overflow-hidden bg-surface-800/95">
+                        <div class="px-4 py-3 border-b border-brand-500/10">
+                            <div class="flex items-center justify-between">
+                                <h3 class="sources-desktop-title font-display font-semibold text-sm text-gray-400">Fontes Recuperadas</h3>
+                                <div class="flex items-center gap-2">
+                                    <span id="sources-count-badge" class="text-[0.6rem] font-mono text-gray-600" style="display:none"></span>
+                                    <button id="close-sources-drawer" class="sources-mobile-close hidden text-gray-500 hover:text-white p-1.5 rounded-lg hover:bg-surface-700/50" title="Fechar fontes">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
+                            <label class="items-center gap-1.5 mt-2 cursor-pointer select-none hidden" id="sources-filter-label">
+                                <input type="checkbox" id="sources-show-below" class="accent-brand-500 w-3.5 h-3.5 rounded cursor-pointer">
+                                <span class="text-[0.65rem] font-mono text-gray-500" id="sources-filter-hint">Exibir fontes abaixo do limiar</span>
+                            </label>
+                        </div>
+                        <div id="sources-panel" class="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-3">
+                            <p class="text-xs text-gray-600 font-mono text-center py-8">As fontes aparecerão aqui após uma consulta</p>
+                        </div>
+                    </aside>
+
+                    <div id="sources-overlay"></div>
+                </div>
+            </section>
+
+            <section id="view-ingest" class="view-section hidden">
+                <div class="max-w-2xl mx-auto space-y-6">
+                    <div class="text-center mb-8">
+                        <h2 class="font-display font-bold text-2xl text-white">Ingestão de Documentos</h2>
+                        <p class="text-sm text-gray-500 mt-2">Envie arquivos ou URLs para construir sua base de conhecimento</p>
+                    </div>
+
+                    <div class="glow-border rounded-2xl bg-surface-800/50 p-6 space-y-4">
+                        <h3 class="font-display font-semibold text-white flex items-center gap-2">
+                            <svg class="w-5 h-5 text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                            </svg>
+                            Upload de Arquivo
+                        </h3>
+                        <form id="ingest-file-form" class="space-y-4">
+                            <input type="file" id="ingest-file" accept=".pdf,.pptx,.doc,.docx,.txt,.md,.html,.csv" class="w-full bg-surface-700 text-sm text-gray-300 rounded-xl border border-brand-500/10">
+
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-mono text-gray-500 mb-1">Tipo</label>
+                                    <select id="ingest-type" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10">
+                                        <option value="pdf">PDF</option>
+                                        <option value="pptx">PPTX</option>
+                                        <option value="docx">DOCX</option>
+                                        <option value="txt">TXT</option>
+                                        <option value="md">Markdown</option>
+                                        <option value="html">HTML</option>
+                                        <option value="csv">CSV</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-mono text-gray-500 mb-1">Namespace</label>
+                                    <input type="text" id="ingest-ns" value="default" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10">
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-mono text-gray-500 mb-1">Chunk Size</label>
+                                    <input type="number" id="ingest-chunk-size" value="512" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-mono text-gray-500 mb-1">Chunk Overlap</label>
+                                    <input type="number" id="ingest-chunk-overlap" value="128" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10">
+                                </div>
+                            </div>
+
+                            <button type="submit" class="w-full bg-brand-600 hover:bg-brand-500 text-white rounded-xl px-4 py-3 font-medium text-sm" id="btn-upload">Indexar Arquivo</button>
+                        </form>
+                    </div>
+
+                    <div class="glow-border rounded-2xl bg-surface-800/50 p-6 space-y-4">
+                        <h3 class="font-display font-semibold text-white flex items-center gap-2">
+                            <svg class="w-5 h-5 text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                            </svg>
+                            Ingestão via URL
+                        </h3>
+                        <form id="ingest-url-form" class="space-y-4">
+                            <div class="flex gap-2">
+                                <input type="url" id="ingest-url" placeholder="https://exemplo.com/docs" class="flex-1 bg-surface-700 text-sm text-gray-300 rounded-xl px-4 py-3 border border-brand-500/10 placeholder-gray-600">
+                                <button type="submit" class="bg-brand-600 hover:bg-brand-500 text-white rounded-xl px-5 py-3 font-medium text-sm whitespace-nowrap" id="btn-url-discover">Explorar</button>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-mono text-gray-500 mb-1">Namespace</label>
+                                <input type="text" id="ingest-url-ns" value="default" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10">
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-mono text-gray-500 mb-1">Chunk Size</label>
+                                    <input type="number" id="ingest-url-chunk-size" value="512" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-mono text-gray-500 mb-1">Chunk Overlap</label>
+                                    <input type="number" id="ingest-url-chunk-overlap" value="128" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10">
+                                </div>
+                            </div>
+                        </form>
+
+                        <div id="url-discover-panel" class="hidden mt-4 glow-border rounded-xl bg-surface-800/50 overflow-hidden">
+                            <div class="flex items-center justify-between px-4 py-3 border-b border-brand-500/10">
+                                <span class="text-xs font-mono text-gray-400" id="url-discover-count"></span>
+                                <div class="flex items-center gap-2">
+                                    <button onclick="urlDiscoverToggleAll(true)" class="text-[0.65rem] font-mono text-brand-400 hover:text-brand-300">Marcar todas</button>
+                                    <span class="text-gray-600">|</span>
+                                    <button onclick="urlDiscoverToggleAll(false)" class="text-[0.65rem] font-mono text-gray-500 hover:text-gray-400">Desmarcar</button>
+                                </div>
+                            </div>
+                            <div id="url-discover-tree" class="max-h-80 overflow-y-auto px-4 py-2 space-y-0.5"></div>
+                            <div class="px-4 py-3 border-t border-brand-500/10 flex items-center justify-between gap-3">
+                                <span class="text-[0.65rem] font-mono text-gray-500" id="url-discover-selected">0 selecionadas</span>
+                                <div class="flex gap-2">
+                                    <button onclick="urlDiscoverCancel()" class="text-xs font-mono text-gray-500 hover:text-gray-400 px-3 py-1.5 rounded-lg hover:bg-surface-700">Cancelar</button>
+                                    <button onclick="urlDiscoverIngest()" id="btn-url-ingest" class="bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-4 py-1.5 font-medium text-xs">Indexar Selecionadas</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="ingest-log" class="space-y-2"></div>
+                </div>
+            </section>
+
+            <section id="view-prompts" class="view-section hidden">
+                <div class="max-w-3xl mx-auto space-y-6">
+                    <div class="mb-4">
+                        <h2 class="font-display font-bold text-2xl text-white">System Prompt Store</h2>
+                        <p class="text-sm text-gray-500 mt-1">Configure guardrails e system prompts por namespace</p>
+                    </div>
+
+                    <div class="glow-border rounded-2xl bg-surface-800/50 p-5 space-y-5">
+                        <div class="flex items-center gap-4">
+                            <label class="text-sm font-mono text-gray-400">namespace:</label>
+                            <select id="prompt-namespace" class="flex-1 bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10" onchange="loadPromptConfig()">
+                                <option value="">Carregando...</option>
+                            </select>
+                        </div>
+
+                        <div class="space-y-2">
+                            <div class="flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                                <label class="text-sm font-display font-semibold text-white">Guardrail de Entrada</label>
+                            </div>
+                            <textarea id="prompt-input-guardrail" rows="4" class="w-full bg-surface-700 text-sm text-gray-300 rounded-xl px-4 py-3 border border-brand-500/10 font-mono resize-y" placeholder="Ex: Não permitir perguntas sobre concorrentes."></textarea>
+                        </div>
+
+                        <div class="flex items-center gap-3 py-2 px-1">
+                            <label class="relative inline-flex items-center cursor-pointer">
+                                <input type="checkbox" id="prompt-kb-only" class="sr-only peer">
+                                <div class="w-9 h-5 bg-surface-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-gray-400 after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-600"></div>
+                            </label>
+                            <div class="flex flex-col">
+                                <span class="text-sm font-display font-semibold text-white">Utilizar somente a base de conhecimento</span>
+                                <span class="text-[0.65rem] text-gray-500">Restringe respostas exclusivamente ao conteúdo do KB.</span>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2">
+                            <div class="flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full bg-brand-400"></span>
+                                <label class="text-sm font-display font-semibold text-white">System Prompt Customizado</label>
+                            </div>
+                            <textarea id="prompt-system" rows="6" class="w-full bg-surface-700 text-sm text-gray-300 rounded-xl px-4 py-3 border border-brand-500/10 font-mono resize-y" placeholder="Ex: Você é um assistente técnico especializado em [domínio]."></textarea>
+                        </div>
+
+                        <div class="space-y-2">
+                            <div class="flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                                <label class="text-sm font-display font-semibold text-white">Guardrail de Saída</label>
+                            </div>
+                            <textarea id="prompt-output-guardrail" rows="4" class="w-full bg-surface-700 text-sm text-gray-300 rounded-xl px-4 py-3 border border-brand-500/10 font-mono resize-y" placeholder="Ex: Remover qualquer menção a preços."></textarea>
+                        </div>
+
+                        <div class="flex items-center gap-3 pt-2">
+                            <button onclick="savePromptConfig()" id="btn-save-prompt" class="bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-white rounded-xl px-6 py-2.5 text-sm font-medium">Salvar Configuração</button>
+                            <button onclick="deletePromptConfig()" class="text-red-400/60 hover:text-red-400 text-sm px-4 py-2.5 rounded-xl hover:bg-red-500/10">Remover</button>
+                            <span id="prompt-status" class="ml-auto text-xs font-mono text-gray-600"></span>
+                        </div>
+                    </div>
+
+                    <div>
+                        <h3 class="font-display font-semibold text-lg text-white mb-3">Namespaces Configurados</h3>
+                        <div id="prompt-configs-list" class="space-y-3">
+                            <p class="text-sm text-gray-600 font-mono text-center py-4">Carregando...</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-manage" class="view-section hidden">
+                <div class="max-w-3xl mx-auto space-y-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <div>
+                            <h2 class="font-display font-bold text-2xl text-white">Bases de Conhecimento</h2>
+                            <p class="text-sm text-gray-500 mt-1">Namespaces indexados no Pinecone</p>
+                        </div>
+                        <button onclick="loadNamespaces()" class="bg-surface-700 hover:bg-surface-600 text-gray-300 rounded-xl px-4 py-2 text-sm font-medium glow-border">Atualizar</button>
+                    </div>
+                    <div id="namespaces-list" class="space-y-3">
+                        <p class="text-sm text-gray-600 font-mono text-center py-8">Carregando...</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-skills" class="view-section hidden">
+                <div class="max-w-4xl mx-auto space-y-6">
+                    <div class="mb-4">
+                        <h2 class="font-display font-bold text-2xl text-white">Skills por Namespace</h2>
+                        <p class="text-sm text-gray-500 mt-1">Instruções especializadas que ampliam as capacidades de avaliação e interpretação</p>
+                    </div>
+
+                    <div class="glow-border rounded-2xl bg-surface-800/50 p-6 space-y-5">
+                        <div class="flex items-center gap-4">
+                            <label class="text-sm font-mono text-gray-400">namespace:</label>
+                            <select id="skill-namespace" class="flex-1 bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10" onchange="loadSkills()">
+                                <option value="">Carregando...</option>
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-mono text-gray-500 mb-1">Tipo do Skill</label>
+                                <select id="skill-type" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10" onchange="document.getElementById('skill-custom-type-row').classList.toggle('hidden', this.value !== 'custom')">
+                                    <option value="evaluate">Avaliação de Documentos</option>
+                                    <option value="interpret">Interpretação de Imagens</option>
+                                    <option value="custom">Customizado</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-mono text-gray-500 mb-1">Nome do Skill</label>
+                                <input type="text" id="skill-name" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10" placeholder="Ex: avaliador-financeiro">
+                            </div>
+                        </div>
+
+                        <div id="skill-custom-type-row" class="hidden">
+                            <label class="block text-xs font-mono text-gray-500 mb-1">Tipo customizado (identificador)</label>
+                            <input type="text" id="skill-custom-type" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10" placeholder="Ex: summarize, translate, audit">
+                        </div>
+
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-2 h-2 rounded-full bg-brand-400"></span>
+                                    <label class="text-sm font-display font-semibold text-white">Conteúdo do Skill (Markdown)</label>
+                                </div>
+                                <span class="text-[0.6rem] font-mono text-gray-600" id="skill-char-count">0 chars</span>
+                            </div>
+                            <p class="text-xs text-gray-500 ml-4">Instruções em Markdown injetadas no prompt do LLM para esta operação neste namespace.</p>
+                            <textarea id="skill-content" rows="14" class="w-full bg-surface-700 text-sm text-gray-300 rounded-xl px-4 py-3 border border-brand-500/10 font-mono resize-y" placeholder="# Skill de Avaliação Financeira&#10;&#10;Ao avaliar documentos neste namespace:&#10;1. Verifique conformidade com IFRS/CPC&#10;2. Identifique indicadores: EBITDA, margem líquida, ROE&#10;3. Compare com benchmarks do setor" oninput="document.getElementById('skill-char-count').textContent = this.value.length + ' chars'"></textarea>
+                        </div>
+
+                        <div class="flex items-center gap-3 pt-2">
+                            <button onclick="saveSkill()" id="btn-save-skill" class="bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-white rounded-xl px-6 py-2.5 text-sm font-medium">Salvar Skill</button>
+                            <button onclick="deleteSkill()" class="text-red-400/60 hover:text-red-400 text-sm px-4 py-2.5 rounded-xl hover:bg-red-500/10">Remover</button>
+                            <button onclick="clearSkillForm()" class="text-gray-500 hover:text-gray-300 text-sm px-4 py-2.5 rounded-xl hover:bg-surface-700">Limpar</button>
+                            <span id="skill-status" class="ml-auto text-xs font-mono text-gray-600"></span>
+                        </div>
+                    </div>
+
+                    <div>
+                        <h3 class="font-display font-semibold text-lg text-white mb-3">Skills Configurados</h3>
+                        <div id="skills-list" class="space-y-3">
+                            <p class="text-sm text-gray-600 font-mono text-center py-4">Selecione um namespace</p>
+                        </div>
+                    </div>
+
+                    <div class="glow-border rounded-xl bg-surface-800/30 p-5 space-y-3">
+                        <h4 class="font-display font-semibold text-sm text-gray-400">Como funciona</h4>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-gray-500">
+                            <div>
+                                <p class="font-mono text-amber-400/70 mb-1">evaluate</p>
+                                <p>Instruções injetadas no prompt de AVALIAÇÃO de documentos. Define critérios de análise, formato de saída e regras de conformidade.</p>
+                            </div>
+                            <div>
+                                <p class="font-mono text-cyan-400/70 mb-1">interpret</p>
+                                <p>Instruções injetadas no prompt de INTERPRETAÇÃO de imagens. Define como extrair dados visuais e como cruzar com o KB.</p>
+                            </div>
+                        </div>
+                        <p class="text-xs text-gray-600 mt-2">Skills customizados podem ser criados para novas operações. Conteúdo disponível via API.</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-api" class="view-section hidden">
+                <div class="max-w-3xl mx-auto space-y-6">
+                    <div class="mb-4">
+                        <h2 class="font-display font-bold text-2xl text-white">Integração via API</h2>
+                        <p class="text-sm text-gray-500 mt-1">Endpoints REST para integração externa</p>
+                    </div>
+
+                    <div class="space-y-4" id="api-docs">
+                        <div class="glow-border rounded-2xl bg-surface-800/50 p-5">
+                            <div class="flex items-center gap-3 mb-3">
+                                <span class="bg-emerald-500/20 text-emerald-400 text-xs font-mono px-2 py-1 rounded">POST</span>
+                                <code class="font-mono text-sm text-gray-300">/api/chat</code>
+                            </div>
+                            <p class="text-sm text-gray-400 mb-3">Consulta com Deep Agent ou Simple RAG.</p>
+                            <pre class="bg-surface-900 rounded-xl p-4 text-xs font-mono text-gray-400 overflow-x-auto"><code>{ "query": "...", "namespace": "default", "top_k": 5, "use_agent": true }</code></pre>
+                        </div>
+
+                        <div class="glow-border rounded-2xl bg-surface-800/50 p-5">
+                            <div class="flex items-center gap-3 mb-3">
+                                <span class="bg-emerald-500/20 text-emerald-400 text-xs font-mono px-2 py-1 rounded">POST</span>
+                                <code class="font-mono text-sm text-gray-300">/api/ingest/file</code>
+                            </div>
+                            <p class="text-sm text-gray-400">Upload e indexação de arquivo (form-data).</p>
+                        </div>
+
+                        <div class="glow-border rounded-2xl bg-surface-800/50 p-5">
+                            <div class="flex items-center gap-3 mb-3">
+                                <span class="bg-yellow-500/20 text-yellow-400 text-xs font-mono px-2 py-1 rounded">PUT</span>
+                                <code class="font-mono text-sm text-gray-300">/api/skills/{ns}/{type}</code>
+                            </div>
+                            <p class="text-sm text-gray-400 mb-3">Criar/atualizar skill para um namespace.</p>
+                            <pre class="bg-surface-900 rounded-xl p-4 text-xs font-mono text-gray-400 overflow-x-auto"><code>{ "skill_name": "avaliador", "skill_content": "# Instruções..." }</code></pre>
+                        </div>
+
+                        <div class="glow-border rounded-2xl bg-surface-800/50 p-5">
+                            <div class="flex items-center gap-3 mb-3">
+                                <span class="bg-blue-500/20 text-blue-400 text-xs font-mono px-2 py-1 rounded">GET</span>
+                                <code class="font-mono text-sm text-gray-300">/api/namespaces</code>
+                            </div>
+                            <p class="text-sm text-gray-400">Lista namespaces e contagem de vetores.</p>
+                        </div>
+
+                        <div class="glow-border rounded-2xl bg-surface-800/50 p-5">
+                            <div class="flex items-center gap-3 mb-3">
+                                <span class="bg-blue-500/20 text-blue-400 text-xs font-mono px-2 py-1 rounded">GET</span>
+                                <code class="font-mono text-sm text-gray-300">/api/health</code>
+                            </div>
+                            <p class="text-sm text-gray-400">Health check.</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-users" class="view-section hidden">
+                <div class="max-w-3xl mx-auto space-y-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <div>
+                            <h2 class="font-display font-bold text-2xl text-white">Gestão de Usuários</h2>
+                            <p class="text-sm text-gray-500 mt-1">Cadastro, edição e controle de acesso</p>
+                        </div>
+                        <button onclick="showCreateUser()" class="bg-brand-600 hover:bg-brand-500 text-white rounded-xl px-4 py-2 text-sm font-medium glow-border flex items-center gap-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
+                            </svg>
+                            Novo Usuário
+                        </button>
+                    </div>
+
+                    <div id="user-form-panel" class="hidden glow-border rounded-2xl bg-surface-800/50 p-6 space-y-4 fade-in">
+                        <h3 id="user-form-title" class="font-display font-semibold text-white">Novo Usuário</h3>
+                        <form id="user-form" class="space-y-4">
+                            <input type="hidden" id="user-form-mode" value="create">
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-mono text-gray-500 mb-1">Login</label>
+                                    <input type="text" id="user-form-login" required class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10" placeholder="nome.usuario">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-mono text-gray-500 mb-1">Tipo</label>
+                                    <select id="user-form-type" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10">
+                                        <option value="user">Usuário Comum</option>
+                                        <option value="admin">Administrador</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-mono text-gray-500 mb-1" id="user-form-pass-label">Senha</label>
+                                <input type="password" id="user-form-password" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10" placeholder="••••••••">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-mono text-gray-500 mb-1">Descrição do Perfil</label>
+                                <textarea id="user-form-profile" rows="2" class="w-full bg-surface-700 text-sm text-gray-300 rounded-lg px-3 py-2 border border-brand-500/10 resize-y" placeholder="Ex: Analista financeiro, equipe de RI"></textarea>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <button type="submit" id="user-form-submit" class="bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-white rounded-xl px-6 py-2.5 text-sm font-medium">Criar Usuário</button>
+                                <button type="button" onclick="hideUserForm()" class="text-gray-500 hover:text-gray-300 text-sm px-4 py-2.5 rounded-xl hover:bg-surface-700">Cancelar</button>
+                                <span id="user-form-status" class="ml-auto text-xs font-mono text-gray-600"></span>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div id="users-list" class="space-y-3">
+                        <p class="text-sm text-gray-600 font-mono text-center py-8">Carregando...</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="border-t border-brand-500/5 mt-8">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+                <p class="text-xs font-mono text-gray-600">SupeRAG v1.0 — Deep Agents + LangGraph + Pinecone</p>
+                <a href="https://www.falagaiotto.com.br" target="_blank" class="text-xs font-mono text-brand-500/60 hover:text-brand-400 transition-colors">falagaiotto.com.br</a>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+        const style = document.createElement('style');
+        style.textContent = `
+            .active-tab { background: rgba(41,167,255,0.12); color: #89dbff; }
+            .tab-btn:not(.active-tab) { color: #6b7280; }
+            .tab-btn:not(.active-tab):hover { color: #9ca3af; background: rgba(255,255,255,0.03); }
+            .assistant-card { display:flex; flex-direction:column; gap:8px; max-width:80%; }
+            .response-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding-top:2px; }
+            .response-action-btn { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:9999px; border:1px solid rgba(255,255,255,0.06); background:rgba(255,255,255,0.04); color:#94a3b8; transition:all .18s ease; cursor:pointer; }
+            .response-action-btn:hover { color:#e2e8f0; background:rgba(41,167,255,0.10); border-color:rgba(41,167,255,0.18); }
+            .response-action-btn.is-active-good { color:#34d399; border-color:rgba(52,211,153,0.25); background:rgba(52,211,153,0.10); }
+            .response-action-btn.is-active-bad { color:#fbbf24; border-color:rgba(251,191,36,0.25); background:rgba(251,191,36,0.10); }
+            .response-action-btn.is-active-deleted { color:#f87171; border-color:rgba(248,113,113,0.25); background:rgba(248,113,113,0.10); }
+            .response-action-btn[disabled] { opacity:0.45; cursor:not-allowed; }
+            .assistant-card.is-suppressed .chat-bubble-ai { opacity:0.48; filter:saturate(0.7); border-style:dashed; }
+            .response-feedback-pill { font-size:11px; font-family:'JetBrains Mono', monospace; padding:4px 8px; border-radius:9999px; background:rgba(255,255,255,0.04); color:#94a3b8; }
+            .response-feedback-pill.good { color:#34d399; background:rgba(52,211,153,0.12); }
+            .response-feedback-pill.bad { color:#fbbf24; background:rgba(251,191,36,0.12); }
+            .response-feedback-pill.deleted { color:#f87171; background:rgba(248,113,113,0.12); }
+        `;
+        document.head.appendChild(style);
+
+        function setStatusText(text) {
+            const el = document.getElementById('status-text');
+            if (el) el.textContent = text;
+        }
+
+        function showToast(message, type = 'info') {
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.textContent = message;
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                toast.remove();
+            }, 3200);
+        }
+
+        async function safeJson(response) {
+            try {
+                return await response.json();
+            } catch (_) {
+                return {};
+            }
+        }
+
+        function extractErrorDetail(data, fallback = 'Falha na operação') {
+            if (!data) return fallback;
+            if (typeof data.detail === 'string' && data.detail.trim()) return data.detail;
+            if (typeof data.error === 'string' && data.error.trim()) return data.error;
+            if (Array.isArray(data.detail)) return data.detail.map(x => x?.msg || x).join(' | ');
+            return fallback;
+        }
+
+        window.addEventListener('error', (event) => {
+            console.error('UI error:', event.error || event.message);
+            setStatusText('ui-error');
+        });
+
+        window.addEventListener('unhandledrejection', (event) => {
+            console.error('Unhandled promise rejection:', event.reason);
+            setStatusText('ui-error');
+        });
+
+        function showView(name) {
+            document.querySelectorAll('.view-section').forEach(s => s.classList.add('hidden'));
+            document.getElementById(`view-${name}`)?.classList.remove('hidden');
+
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active-tab'));
+            document.getElementById(`tab-${name}`)?.classList.add('active-tab');
+
+            if (name === 'manage') loadNamespaces();
+            if (name === 'chat') refreshChatNamespaces();
+            if (name === 'prompts') { refreshPromptNamespaces(); loadPromptConfigsList(); }
+            if (name === 'users') loadUsers();
+            if (name === 'skills') refreshSkillNamespaces();
+        }
+
+        const chatForm = document.getElementById('chat-form');
+        const chatInput = document.getElementById('chat-input');
+        const chatMessages = document.getElementById('chat-messages');
+        const sourcesPanel = document.getElementById('sources-panel');
+        const sourcesDrawer = document.getElementById('sources-drawer');
+        const sourcesOverlay = document.getElementById('sources-overlay');
+        const mobileSourcesToggle = document.getElementById('mobile-sources-toggle');
+        const mobileSourcesToggleArrow = document.getElementById('mobile-sources-toggle-arrow');
+        const mobileSourcesToggleCount = document.getElementById('mobile-sources-toggle-count');
+        const mobileSourcesToggleRow = document.getElementById('mobile-sources-toggle-row');
+        const closeSourcesDrawerBtn = document.getElementById('close-sources-drawer');
+        const sourcesCountBadge = document.getElementById('sources-count-badge');
+        const sourcesFilterLabel = document.getElementById('sources-filter-label');
+        const sourcesShowBelow = document.getElementById('sources-show-below');
+
+        function isMobileChatViewport() {
+            return window.innerWidth < 900;
+        }
+
+        function openSourcesDrawer() {
+            if (!isMobileChatViewport()) return;
+            sourcesDrawer?.classList.add('open');
+            sourcesOverlay?.classList.add('open');
+            document.body.classList.add('overflow-hidden');
+            if (mobileSourcesToggleArrow) mobileSourcesToggleArrow.textContent = '▶';
+        }
+
+        function closeSourcesDrawer() {
+            sourcesDrawer?.classList.remove('open');
+            sourcesOverlay?.classList.remove('open');
+            document.body.classList.remove('overflow-hidden');
+            if (mobileSourcesToggleArrow) mobileSourcesToggleArrow.textContent = '◀';
+        }
+
+        function toggleSourcesDrawer() {
+            if (!isMobileChatViewport()) return;
+            if (sourcesDrawer?.classList.contains('open')) closeSourcesDrawer();
+            else openSourcesDrawer();
+        }
+
+        mobileSourcesToggle?.addEventListener('click', toggleSourcesDrawer);
+        closeSourcesDrawerBtn?.addEventListener('click', closeSourcesDrawer);
+        sourcesOverlay?.addEventListener('click', closeSourcesDrawer);
+
+        window.addEventListener('resize', () => {
+            if (!isMobileChatViewport()) closeSourcesDrawer();
+        });
+
+        const chatFileInput = document.getElementById('chat-file');
+        const chatFileTrigger = document.getElementById('chat-file-trigger');
+        const attachStrip = document.getElementById('chat-attachment-strip');
+        const evaluateBtn = document.getElementById('chat-evaluate');
+
+        let firstMessage = true;
+        let attachedFiles = [];
+        let _lastSources = [];
+        let _lastQueryState = null;
+        let _lastAnswerEmpty = false;
+
+        const _analysisStore = {};
+        let _analysisSeq = 0;
+
+        function storeAnalysis(title, rawText, files) {
+            const id = 'analysis-' + (++_analysisSeq);
+            _analysisStore[id] = { title, rawText, files: files || [] };
+            return id;
+        }
+
+        function buildActionBar(analysisId) {
+            return `
+                <div class="flex items-center gap-2 mt-3 pt-3" style="border-top:1px solid rgba(255,255,255,0.06)">
+                    <button onclick="copyAnalysis('${analysisId}')" class="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-mono" style="background:rgba(255,255,255,0.06);color:#9ca3af">
+                        <span id="${analysisId}-copy-label">Copiar</span>
+                    </button>
+                </div>
+            `;
+        }
+
+        function copyAnalysis(id) {
+            const ctx = _analysisStore[id];
+            if (!ctx) return;
+            navigator.clipboard.writeText(ctx.rawText).then(() => {
+                const lbl = document.getElementById(id + '-copy-label');
+                if (lbl) {
+                    lbl.textContent = 'Copiado!';
+                    setTimeout(() => lbl.textContent = 'Copiar', 1800);
+                }
+            });
+        }
+
+        const extIcons = { pdf: '📄', pptx: '📊', doc: '📝', docx: '📝', txt: '📃', md: '📑' };
+        function getExtIcon(name) {
+            const ext = String(name || '').split('.').pop().toLowerCase();
+            return extIcons[ext] || '📎';
+        }
+
+        function renderAttachStrip() {
+            attachStrip.innerHTML = '';
+
+            if (!attachedFiles.length) {
+                attachStrip.classList.add('hidden');
+                evaluateBtn.classList.add('hidden');
+                evaluateBtn.classList.remove('flex');
+                return;
+            }
+
+            attachStrip.classList.remove('hidden');
+            evaluateBtn.classList.remove('hidden');
+            evaluateBtn.classList.add('flex');
+
+            attachedFiles.forEach((f, i) => {
+                const chip = document.createElement('span');
+                chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono';
+                chip.style.cssText = 'background:rgba(139,92,246,0.12);color:#a78bfa';
+                chip.innerHTML = `${getExtIcon(f.name)} ${escapeHtml(f.name)} <button type="button" class="ml-1 text-gray-500 hover:text-red-400" style="font-size:14px;line-height:1">&times;</button>`;
+                chip.querySelector('button').addEventListener('click', () => {
+                    attachedFiles.splice(i, 1);
+                    renderAttachStrip();
+                });
+                attachStrip.appendChild(chip);
+            });
+        }
+
+        chatFileTrigger?.addEventListener('click', () => chatFileInput?.click());
+        chatFileInput?.addEventListener('change', () => {
+            for (const f of chatFileInput.files) attachedFiles.push(f);
+            chatFileInput.value = '';
+            renderAttachStrip();
+        });
+
+        function clearAttachments() {
+            attachedFiles = [];
+            if (chatFileInput) chatFileInput.value = '';
+            renderAttachStrip();
+        }
+
+        function buildFileBadges(files) {
+            return files.map(f => `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;font-size:11px;background:rgba(139,92,246,0.10);color:#a78bfa;font-family:monospace">${getExtIcon(f.name)} ${escapeHtml(f.name)}</span>`).join(' ');
+        }
+
+        let _selectedChatNamespaces = ['default'];
+        const chatNamespaceToggle = document.getElementById('chat-namespace-toggle');
+        const chatNamespacePanel = document.getElementById('chat-namespace-panel');
+        const chatNamespaceClose = document.getElementById('chat-namespace-close');
+        const chatNamespaceSummary = document.getElementById('chat-namespace-summary');
+        const chatNamespaceChips = document.getElementById('chat-namespace-chips');
+        const chatNamespaceSelect = document.getElementById('chat-namespace');
+        const chatNamespaceOptions = document.getElementById('chat-namespace-options');
+
+        const approachToggle = document.getElementById('approach-toggle');
+        const approachPanel = document.getElementById('approach-panel');
+        const approachSummary = document.getElementById('approach-summary');
+        const approachHelper = document.getElementById('approach-helper');
+
+        function escapeHtml(text) {
+            return String(text || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function closeConfigPanels() {
+            chatNamespacePanel?.classList.remove('open');
+            approachPanel?.classList.remove('open');
+        }
+
+        function selectedApproach() {
+            return document.querySelector('input[name="chat-approach"]:checked')?.value || 'rerank';
+        }
+
+        function refreshApproachSelectionUi() {
+            document.querySelectorAll('.approach-option').forEach(label => {
+                const input = label.querySelector('input[name="chat-approach"]');
+                label.classList.toggle('selected', !!input?.checked);
+            });
+        }
+
+        function updateApproachSummary() {
+            const node = document.querySelector('input[name="chat-approach"]:checked');
+
+            const label =
+                node?.dataset.label ||
+                node?.closest('label')?.querySelector('b')?.textContent ||
+                'Rerank';
+
+            const summary =
+                node?.dataset.summary ||
+                node?.closest('label')?.querySelector('span')?.textContent ||
+                'Busca híbrida + rerank + resposta (sem recursão).';
+
+            if (approachSummary) approachSummary.textContent = label;
+            if (approachHelper) approachHelper.textContent = summary;
+
+            refreshApproachSelectionUi();
+        }
+
+        function setSelectedNamespaces(namespaces) {
+            const unique = [...new Set((namespaces || []).map(ns => String(ns || '').trim()).filter(Boolean))];
+            _selectedChatNamespaces = unique.length ? unique : ['default'];
+            syncNamespaceSummary();
+        }
+
+        function syncNamespaceSummary() {
+            const available = [...chatNamespaceSelect.options].map(o => o.value);
+            const filtered = _selectedChatNamespaces.filter(ns => available.includes(ns));
+            _selectedChatNamespaces = filtered.length ? filtered : ['default'];
+
+            chatNamespaceSelect.value = _selectedChatNamespaces[0] || 'default';
+            chatNamespaceSummary.textContent = _selectedChatNamespaces.length === 1 ? _selectedChatNamespaces[0] : `${_selectedChatNamespaces.length} namespaces`;
+
+            chatNamespaceChips.innerHTML = _selectedChatNamespaces
+                .map(ns => `<span class="namespace-chip">${escapeHtml(ns)}</span>`)
+                .join('');
+
+            const selectedSet = new Set(_selectedChatNamespaces);
+            chatNamespaceOptions.querySelectorAll('input[type="checkbox"]').forEach(input => {
+                input.checked = selectedSet.has(input.value);
+            });
+        }
+
+        function renderNamespaceSelector(namespaces) {
+            const items = [...new Set(['default', ...(namespaces || []).map(ns => String(ns || '').trim()).filter(Boolean)])];
+
+            chatNamespaceOptions.innerHTML = items.map(ns => `
+                <label class="flex items-center gap-3 rounded-xl border border-white/5 px-3 py-2 hover:bg-white/5 cursor-pointer">
+                    <input type="checkbox" class="accent-brand-500" value="${escapeHtml(ns)}" ${_selectedChatNamespaces.includes(ns) ? 'checked' : ''}>
+                    <span class="text-sm text-gray-200">${escapeHtml(ns)}</span>
+                </label>
+            `).join('');
+
+            chatNamespaceOptions.querySelectorAll('input[type="checkbox"]').forEach(input => {
+                input.addEventListener('change', () => {
+                    const checked = [...chatNamespaceOptions.querySelectorAll('input[type="checkbox"]:checked')].map(el => el.value);
+                    setSelectedNamespaces(checked);
+                });
+            });
+
+            syncNamespaceSummary();
+        }
+
+        function appendCompareResults(data) {
+            const compareResults = data?.compare_results || {};
+            const names = Object.keys(compareResults);
+            if (!names.length) return;
+
+            const div = document.createElement('div');
+            div.className = 'fade-in flex justify-start';
+            div.innerHTML = `
+                <div class="max-w-[92%] chat-bubble-ai text-gray-200 rounded-2xl px-4 py-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                            <div class="text-[0.65rem] font-mono uppercase tracking-wider text-cyan-400">Compare</div>
+                            <div class="text-sm text-white font-semibold">Melhor abordagem: ${escapeHtml(data.best_approach || '-')}</div>
+                        </div>
+                        <div class="text-[0.65rem] font-mono text-gray-500">${names.length} execuções</div>
+                    </div>
+                    ${names.map(name => {
+                        const result = compareResults[name] || {};
+                        const metrics = result.metrics || {};
+                        const gateFailures = Array.isArray(metrics.gates_failed) ? metrics.gates_failed : (metrics.gates_failed ? ['gate_failed'] : []);
+                        const failed = gateFailures.length ? `<div class="mt-2 text-[0.7rem] font-mono text-amber-300">gates: ${escapeHtml(gateFailures.join(', '))}</div>` : '';
+                        const trace = result.trace_id ? `<div class="mt-1 text-[0.68rem] font-mono text-gray-500">trace: ${escapeHtml(result.trace_id)}</div>` : '';
+                        return `
+                            <div class="compare-card ${name === data.best_approach ? 'best' : ''}">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="font-semibold text-white">${escapeHtml(name)}</div>
+                                    <div class="text-[0.68rem] font-mono text-gray-500">${escapeHtml(String(metrics.latency_ms || 0))} ms · ${escapeHtml(String(metrics.sources_used || 0))} fontes</div>
+                                </div>
+                                <div class="mt-2 text-sm leading-relaxed">${formatMarkdown(result.answer || '')}</div>
+                                ${failed}
+                                ${trace}
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+            chatMessages.appendChild(div);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        chatNamespaceToggle?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const willOpen = !chatNamespacePanel?.classList.contains('open');
+            closeConfigPanels();
+            if (willOpen) chatNamespacePanel?.classList.add('open');
+        });
+
+        chatNamespaceClose?.addEventListener('click', () => chatNamespacePanel?.classList.remove('open'));
+
+        approachToggle?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const willOpen = !approachPanel?.classList.contains('open');
+            closeConfigPanels();
+            if (willOpen) approachPanel?.classList.add('open');
+        });
+
+        document.querySelectorAll('input[name="chat-approach"]').forEach(input => {
+            input.addEventListener('change', updateApproachSummary);
+        });
+
+        document.addEventListener('click', (e) => {
+            const target = e.target;
+            const clickedInsideNamespace = chatNamespacePanel?.contains(target) || chatNamespaceToggle?.contains(target);
+            const clickedInsideApproach = approachPanel?.contains(target) || approachToggle?.contains(target);
+
+            if (!clickedInsideNamespace && !clickedInsideApproach) {
+                closeConfigPanels();
+            }
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeConfigPanels();
+                closeSourcesDrawer();
+                closeSidebarOnMobile();
+            }
+        });
+
+        updateApproachSummary();
+        syncNamespaceSummary();
+
+        function responseFeedbackLabel(state) {
+            if (state === 'good') return 'boa resposta';
+            if (state === 'bad') return 'má resposta';
+            if (state === 'deleted') return 'suprimida';
+            return '';
+        }
+
+        function renderResponseActions(options = {}) {
+            const feedbackState = String(options.feedbackState || 'none');
+            const messageId = String(options.messageId || '');
+            const disabled = !messageId ? 'disabled' : '';
+            const goodClass = feedbackState === 'good' ? 'is-active-good' : '';
+            const badClass = feedbackState === 'bad' ? 'is-active-bad' : '';
+            const deleteClass = feedbackState === 'deleted' ? 'is-active-deleted' : '';
+            const pill = feedbackState !== 'none'
+                ? `<span class="response-feedback-pill ${feedbackState}">${responseFeedbackLabel(feedbackState)}</span>`
+                : '';
+            return `
+                <div class="response-actions" data-role="response-actions">
+                    <button type="button" class="response-action-btn" data-action="copy" data-message-id="${escapeHtml(messageId)}" title="Copiar resposta" ${disabled}>⧉</button>
+                    <button type="button" class="response-action-btn ${goodClass}" data-action="good" data-message-id="${escapeHtml(messageId)}" title="Eu recomendo" ${disabled}>👍</button>
+                    <button type="button" class="response-action-btn ${badClass}" data-action="bad" data-message-id="${escapeHtml(messageId)}" title="Não recomendo" ${disabled}>👎</button>
+                    <button type="button" class="response-action-btn ${deleteClass}" data-action="delete" data-message-id="${escapeHtml(messageId)}" title="Eliminar do contexto" ${disabled}>🗑</button>
+                    <button type="button" class="response-action-btn" data-action="retry" data-message-id="${escapeHtml(messageId)}" title="Try again" ${disabled}>↻</button>
+                    ${pill}
+                </div>
+            `;
+        }
+
+        function applyAssistantState(card, feedbackState = 'none') {
+            if (!card) return;
+            card.classList.toggle('is-suppressed', feedbackState === 'deleted');
+            card.querySelectorAll('[data-action="good"]').forEach(btn => btn.classList.toggle('is-active-good', feedbackState === 'good'));
+            card.querySelectorAll('[data-action="bad"]').forEach(btn => btn.classList.toggle('is-active-bad', feedbackState === 'bad'));
+            card.querySelectorAll('[data-action="delete"]').forEach(btn => btn.classList.toggle('is-active-deleted', feedbackState === 'deleted'));
+            const actions = card.querySelector('[data-role="response-actions"]');
+            if (actions) {
+                const existingPill = actions.querySelector('.response-feedback-pill');
+                if (existingPill) existingPill.remove();
+                const label = responseFeedbackLabel(feedbackState);
+                if (label) {
+                    const pill = document.createElement('span');
+                    pill.className = `response-feedback-pill ${feedbackState}`;
+                    pill.textContent = label;
+                    actions.appendChild(pill);
+                }
+            }
+        }
+
+        function hydrateMessageElement(container, message) {
+            if (!container || !message) return;
+            const role = String(message.role || '').toLowerCase();
+            container.dataset.messageId = String(message.id || '');
+            container.dataset.traceId = String(message.trace_id || message.meta?.trace_id || '');
+            if (role === 'assistant' || role === 'ai') {
+                const actions = container.querySelector('[data-role="response-actions"]');
+                if (actions) {
+                    actions.querySelectorAll('[data-message-id]').forEach(btn => {
+                        btn.dataset.messageId = String(message.id || '');
+                        btn.disabled = !message.id;
+                    });
+                }
+                const state = String((message.feedback || {}).state || 'none').toLowerCase();
+                applyAssistantState(container, state);
+            }
+        }
+
+        function appendMessage(role, text, isHtml = false, options = {}) {
+            const roleName = role === 'ai' ? 'assistant' : role;
+            const div = document.createElement('div');
+            div.className = `fade-in flex ${roleName === 'user' ? 'justify-end' : 'justify-start'}`;
+
+            if (roleName === 'user') {
+                const bubble = document.createElement('div');
+                bubble.className = 'max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed chat-bubble-user text-white';
+                bubble.innerHTML = isHtml ? text : formatMarkdown(text);
+                div.appendChild(bubble);
+            } else {
+                div.className += ' assistant-card';
+                const bubble = document.createElement('div');
+                bubble.className = 'rounded-2xl px-4 py-3 text-sm leading-relaxed chat-bubble-ai text-gray-200';
+                bubble.innerHTML = isHtml ? text : formatMarkdown(text);
+                div.appendChild(bubble);
+                div.insertAdjacentHTML('beforeend', renderResponseActions(options));
+                applyAssistantState(div, String(options.feedbackState || 'none'));
+            }
+
+            chatMessages.appendChild(div);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+            return div;
+        }
+
+        async function copyResponseById(messageId) {
+            const card = document.querySelector(`[data-message-id="${CSS.escape(String(messageId || ''))}"]`);
+            if (!card) return;
+            const bubble = card.querySelector('.chat-bubble-ai');
+            const text = bubble ? bubble.innerText : '';
+            if (!text) return;
+            await navigator.clipboard.writeText(text);
+            showToast('Resposta copiada', 'success');
+        }
+
+        async function submitResponseFeedback(messageId, state) {
+            if (!_activeChatId || !messageId) return;
+            const res = await fetch(`/api/workspace/chats/${encodeURIComponent(_activeChatId)}/messages/${encodeURIComponent(messageId)}/feedback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ state })
+            });
+            const data = await safeJson(res);
+            if (!res.ok) {
+                throw new Error(extractErrorDetail(data, 'Erro ao registrar feedback'));
+            }
+            const selector = `[data-message-id="${CSS.escape(String(messageId))}"]`;
+            document.querySelectorAll(selector).forEach(card => hydrateMessageElement(card, data.message));
+            return data.message;
+        }
+
+        async function retryResponse(messageId) {
+            if (!_activeChatId || !messageId) return;
+            const res = await fetch(`/api/workspace/chats/${encodeURIComponent(_activeChatId)}/messages/${encodeURIComponent(messageId)}/retry`, {
+                method: 'POST'
+            });
+            const data = await safeJson(res);
+            if (!res.ok) {
+                throw new Error(extractErrorDetail(data, 'Erro ao preparar try again'));
+            }
+            _pendingRetryContext = data;
+            chatInput.value = data.query || '';
+            chatInput.focus();
+            showToast('Try again preparado para esta resposta', 'info');
+            chatForm.requestSubmit();
+        }
+
+        chatMessages.addEventListener('click', async (event) => {
+            const button = event.target.closest('[data-action][data-message-id]');
+            if (!button) return;
+            const action = button.dataset.action;
+            const messageId = button.dataset.messageId;
+            try {
+                if (action === 'copy') {
+                    await copyResponseById(messageId);
+                    return;
+                }
+                if (action === 'good') {
+                    await submitResponseFeedback(messageId, 'good');
+                    showToast('Resposta marcada como boa', 'success');
+                    return;
+                }
+                if (action === 'bad') {
+                    await submitResponseFeedback(messageId, 'bad');
+                    showToast('Resposta marcada como ruim', 'info');
+                    return;
+                }
+                if (action === 'delete') {
+                    await submitResponseFeedback(messageId, 'deleted');
+                    showToast('Resposta suprimida do contexto', 'info');
+                    return;
+                }
+                if (action === 'retry') {
+                    await retryResponse(messageId);
+                }
+            } catch (err) {
+                showToast(err.message || 'Falha na ação da resposta', 'error');
+            }
+        });
+
+        function appendBlocked(text) {
+            const raw = String(text || '').replace(/^BLOQUEADO?:\s*/i, '');
+            const div = document.createElement('div');
+            div.className = 'fade-in flex justify-start assistant-card';
+            div.innerHTML = `
+                <div class="rounded-2xl px-4 py-3 text-sm border chat-bubble-ai" style="background:rgba(239,68,68,0.08);border-color:rgba(239,68,68,0.25)">
+                    <span style="color:#f87171" class="text-xs font-mono font-semibold uppercase">Guardrail — Bloqueado</span>
+                    <p style="color:#fca5a5" class="mt-1">${formatMarkdown(raw)}</p>
+                </div>
+                ${renderResponseActions({})}
+            `;
+            chatMessages.appendChild(div);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+            return div;
+        }
+
+        function appendTyping() {
+            const div = document.createElement('div');
+            div.className = 'fade-in flex justify-start';
+            div.innerHTML = `
+                <div class="chat-bubble-ai rounded-2xl px-4 py-3 typing-indicator">
+                    <span class="inline-block w-2 h-2 bg-brand-400 rounded-full mx-0.5"></span>
+                    <span class="inline-block w-2 h-2 bg-brand-400 rounded-full mx-0.5"></span>
+                    <span class="inline-block w-2 h-2 bg-brand-400 rounded-full mx-0.5"></span>
+                </div>
+            `;
+            chatMessages.appendChild(div);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+            return div;
+        }
+
+        function formatMarkdown(text) {
+            return String(text || '')
+                .replace(/```(\w*)\n([\s\S]*?)```/g, '<pre class="bg-surface-900 rounded-lg p-3 my-2 text-xs font-mono overflow-x-auto"><code>$2</code></pre>')
+                .replace(/`([^`]+)`/g, '<code class="bg-surface-700 text-brand-300 px-1.5 py-0.5 rounded text-xs font-mono">$1</code>')
+                .replace(/\*\*(.+?)\*\*/g, '<strong class="text-white font-semibold">$1</strong>')
+                .replace(/\n/g, '<br>');
+        }
+
+        function renderSources(sources) {
+            _lastSources = sources || [];
+            sourcesPanel.innerHTML = '';
+
+            const showBelow = !!sourcesShowBelow?.checked;
+            const hasBelow = _lastSources.some(s => !!s.below_threshold);
+            const visibleSources = showBelow ? _lastSources : _lastSources.filter(s => !s.below_threshold);
+
+            if (sourcesFilterLabel) {
+                sourcesFilterLabel.classList.toggle('hidden', !hasBelow);
+                sourcesFilterLabel.classList.toggle('flex', hasBelow);
+            }
+
+            if (mobileSourcesToggleRow) {
+                mobileSourcesToggleRow.classList.toggle('hidden', !_lastSources.length);
+            }
+
+            if (mobileSourcesToggleCount) {
+                mobileSourcesToggleCount.textContent = String(visibleSources.length || _lastSources.length || 0);
+            }
+
+            if (!_lastSources.length) {
+                if (sourcesCountBadge) sourcesCountBadge.style.display = 'none';
+                sourcesPanel.innerHTML = '<p class="text-xs text-gray-600 font-mono text-center py-4">Nenhuma fonte</p>';
+                closeSourcesDrawer();
+                return;
+            }
+
+            if (sourcesCountBadge) {
+                sourcesCountBadge.style.display = 'inline';
+                sourcesCountBadge.textContent = `${visibleSources.length}/${_lastSources.length} fontes`;
+            }
+
+            if (!visibleSources.length) {
+                sourcesPanel.innerHTML = '<p class="text-xs text-gray-600 font-mono text-center py-4">Nenhuma fonte acima do limiar atual</p>';
+                return;
+            }
+
+            sourcesPanel.innerHTML = visibleSources.map((s, i) => `
+                <div class="fade-in glow-border rounded-xl bg-surface-700/50 p-3 space-y-2 ${s.below_threshold ? 'source-below-threshold' : ''}">
+                    <div class="flex items-center gap-2">
+                        <span class="source-tag bg-brand-500/15 text-brand-400 px-2 py-0.5 rounded">#${i + 1}</span>
+                        <span class="source-tag text-gray-500 truncate">${escapeHtml(s.metadata?.source_name || '?')}</span>
+                    </div>
+                    <p class="text-xs text-gray-400 leading-relaxed line-clamp-4">${escapeHtml(s.content || '')}</p>
+                    ${s.similarity_score != null ? `
+                        <div class="pt-1.5 border-t border-white/5 flex items-center gap-2">
+                            <span class="text-[0.6rem] font-mono text-gray-600">cosine</span>
+                            <div class="flex-1 h-1 rounded-full bg-surface-900 overflow-hidden">
+                                <div class="h-full rounded-full" style="width:${(s.similarity_score * 100).toFixed(0)}%;background:${s.similarity_score >= 0.85 ? '#34d399' : s.similarity_score >= 0.7 ? '#fbbf24' : '#f87171'}"></div>
+                            </div>
+                            <span class="text-[0.6rem] font-mono" style="color:${s.similarity_score >= 0.85 ? '#34d399' : s.similarity_score >= 0.7 ? '#fbbf24' : '#f87171'}">${(s.similarity_score * 100).toFixed(1)}%</span>
+                        </div>
+                    ` : ''}
+                </div>
+            `).join('');
+        }
+
+        function filterSources() {
+            renderSources(_lastSources);
+        }
+
+        sourcesShowBelow?.addEventListener('change', filterSources);
+
+        function renderMetrics(m) {
+            if (!m) return;
+            const items = [
+                { key:'recall_at_k', label:'Recall@K', fg:'#a78bfa' },
+                { key:'mrr', label:'MRR', fg:'#818cf8' },
+                { key:'faithfulness', label:'Faithfulness', fg:'#34d399' },
+                { key:'answer_relevance', label:'Relevance', fg:'#fbbf24' },
+                { key:'citation_coverage', label:'Coverage', fg:'#22d3ee' }
+            ];
+
+            const bar = document.createElement('div');
+            bar.className = 'fade-in flex justify-start';
+            bar.innerHTML = `
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 rounded-xl bg-surface-800/60 border border-surface-700/50 mt-1 mb-2">
+                    <span class="text-[0.6rem] text-gray-600 font-mono uppercase tracking-wider w-full mb-0.5">RAG Metrics</span>
+                    ${items.map(i => {
+                        const v = m[i.key] || 0;
+                        return `
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-[0.6rem] font-mono text-gray-500">${i.label}</span>
+                                <div style="width:52px;height:6px;border-radius:9999px;background:#1e293b;overflow:hidden">
+                                    <div style="width:${Math.round(v*100)}%;height:100%;border-radius:9999px;background:${i.fg}"></div>
+                                </div>
+                                <span style="color:${i.fg}" class="text-[0.65rem] font-mono font-semibold">${(v*100).toFixed(1)}%</span>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+            chatMessages.appendChild(bar);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        let pastedImageFile = null;
+        const imagePreview = document.getElementById('chat-image-preview');
+        const imageThumb = document.getElementById('chat-image-thumb');
+        const chatImageRemove = document.getElementById('chat-image-remove');
+        const chatInterpretBtn = document.getElementById('chat-interpret');
+
+        chatImageRemove?.addEventListener('click', () => {
+            pastedImageFile = null;
+            imagePreview.classList.add('hidden');
+        });
+
+        document.addEventListener('paste', (e) => {
+            if (document.getElementById('view-chat')?.classList.contains('hidden')) return;
+            const items = e.clipboardData?.items;
+            if (!items) return;
+
+            for (const item of items) {
+                if (item.type.startsWith('image/')) {
+                    e.preventDefault();
+                    const file = item.getAsFile();
+                    if (!file) return;
+                    pastedImageFile = file;
+                    const reader = new FileReader();
+                    reader.onload = (ev) => {
+                        imageThumb.src = ev.target.result;
+                        imagePreview.classList.remove('hidden');
+                    };
+                    reader.readAsDataURL(file);
+                    return;
+                }
+            }
+        });
+
+        chatInterpretBtn?.addEventListener('click', async () => {
+            if (!pastedImageFile) return;
+            if (firstMessage) {
+                chatMessages.innerHTML = '';
+                firstMessage = false;
+            }
+
+            const userQuery = document.getElementById('chat-image-query').value.trim() || 'Interprete esta imagem com base na base de conhecimento';
+            appendMessage('user', `Interpretar Imagem: ${escapeHtml(userQuery)}`, true);
+
+            const fileToSend = pastedImageFile;
+            pastedImageFile = null;
+            imagePreview.classList.add('hidden');
+
+            const typingEl = appendTyping();
+            const submitBtn = document.getElementById('chat-submit');
+            submitBtn.disabled = true;
+
+            try {
+                const fd = new FormData();
+                fd.append('image', fileToSend);
+                fd.append('query', userQuery);
+                fd.append('namespace', document.getElementById('chat-namespace').value);
+                fd.append('top_k', parseInt(document.getElementById('chat-topk').value) || 5);
+                fd.append('use_rerank', document.getElementById('chat-rerank').checked);
+                fd.append('temperature', parseInt(document.getElementById('chat-temperature').value) / 100);
+
+                if (_activeChatId) fd.append('chat_id', _activeChatId);
+                if (_activeProjectId) fd.append('project_id', _activeProjectId);
+
+                const res = await fetch('/api/interpret', { method: 'POST', body: fd });
+                typingEl.remove();
+
+                const data = await safeJson(res);
+                if (!res.ok) {
+                    appendMessage('ai', `Erro: ${extractErrorDetail(data)}`);
+                    return;
+                }
+
+                let assistantEl = null;
+                if (data.blocked) {
+                    assistantEl = appendBlocked(data.answer);
+                } else {
+                    assistantEl = appendMessage('ai', data.answer, false, { traceId: data.trace_id || '', feedbackState: 'none' });
+                }
+
+                renderSources(data.sources);
+                const persisted = await persistChatTurn('Interpretar imagem: ' + userQuery, data.answer, {
+                    userMeta: { has_image: true },
+                    assistantMeta: { trace_id: data.trace_id || '', namespace: document.getElementById('chat-namespace').value, response_kind: 'interpret' }
+                });
+                const appended = Array.isArray(persisted?.appended_messages) ? persisted.appended_messages : [];
+                const storedAssistant = [...appended].reverse().find(m => String(m.role || '').toLowerCase() === 'assistant');
+                if (assistantEl && storedAssistant) hydrateMessageElement(assistantEl, storedAssistant);
+            } catch (err) {
+                typingEl.remove();
+                appendMessage('ai', `Erro: ${err.message}`);
+            } finally {
+                submitBtn.disabled = false;
+                chatInput.focus();
+            }
+        });
+
+        chatForm?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const query = chatInput.value.trim();
+            if (!query) return;
+
+            if (firstMessage) {
+                chatMessages.innerHTML = '';
+                firstMessage = false;
+            }
+
+            const filesToSend = [...attachedFiles];
+            let userHtml = escapeHtml(query);
+
+            if (filesToSend.length) {
+                userHtml += '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px">' + buildFileBadges(filesToSend) + '</div>';
+            }
+
+            appendMessage('user', userHtml, true);
+            chatInput.value = '';
+            clearAttachments();
+            closeConfigPanels();
+
+            const submitBtn = document.getElementById('chat-submit');
+            submitBtn.disabled = true;
+            const typingEl = appendTyping();
+
+            try {
+                const selectedNamespaces = [..._selectedChatNamespaces];
+                const ns = selectedNamespaces[0] || document.getElementById('chat-namespace').value || 'default';
+                const mode = document.getElementById('chat-mode').value;
+                const topk = parseInt(document.getElementById('chat-topk').value) || 5;
+                const rerank = document.getElementById('chat-rerank').checked;
+                const retrievalMode = document.getElementById('chat-retrieval-mode').value;
+                const approach = selectedApproach();
+                const compare = document.getElementById('chat-compare').checked;
+                const kbOnly = document.getElementById('chat-kb-only').checked;
+
+                const fd = new FormData();
+                let effectiveQuery = query;
+                const retryMeta = _pendingRetryContext && (_pendingRetryContext.query || '').trim() === query.trim()
+                    ? _pendingRetryContext
+                    : null;
+                if (retryMeta) {
+                    effectiveQuery = `${query}
+
+[INSTRUÇÃO DE RETRY INTERNO]
+A resposta anterior desta mesma sessão foi considerada insatisfatória. Gere uma nova resposta grounded, não repita a formulação anterior, priorize evidências diferentes ou mais fortes, explicite limitações e evite repetir o texto já dado.
+Resposta anterior a evitar: ${String(retryMeta.assistant_answer || '').slice(0, 1200)}`;
+                }
+                fd.append('query', effectiveQuery);
+                fd.append('namespace', ns);
+                fd.append('namespaces_json', JSON.stringify(selectedNamespaces));
+                fd.append('top_k', topk);
+                fd.append('use_agent', mode === 'agent');
+                fd.append('use_rerank', rerank);
+                fd.append('retrieval_mode', retrievalMode);
+                fd.append('temperature', parseInt(document.getElementById('chat-temperature').value) / 100);
+                fd.append('similarity_threshold', parseInt(document.getElementById('chat-threshold').value) / 100);
+                fd.append('approach', approach);
+                fd.append('compare', String(compare));
+                fd.append('approaches_json', JSON.stringify(['rerank', 'rag_rlm_rerank', 'full_rlm_cag_graph_rerank', 'hybrid_only', 'full_adversarial']));
+                fd.append('kb_only', String(kbOnly));
+
+                if (_activeChatId) fd.append('chat_id', _activeChatId);
+                if (_activeProjectId) fd.append('project_id', _activeProjectId);
+
+                filesToSend.forEach(f => fd.append('files', f));
+
+                const res = await fetch('/api/chat', { method: 'POST', body: fd });
+                typingEl.remove();
+
+                const data = await safeJson(res);
+                if (!res.ok) {
+                    appendMessage('ai', `Erro: ${extractErrorDetail(data)}`);
+                    return;
+                }
+
+                let assistantEl = null;
+                if (data.blocked) assistantEl = appendBlocked(data.answer);
+                else assistantEl = appendMessage('ai', data.answer, false, { traceId: data.trace_id, feedbackState: 'none' });
+
+                if (data.compare_results) appendCompareResults(data);
+                renderSources(data.sources);
+                if (data.metrics) renderMetrics(data.metrics);
+
+                const visibleSources = (data.sources || []).filter(s => !s.below_threshold);
+                const resolvedSource = visibleSources.length
+                    ? {
+                        source_name: visibleSources[0].metadata?.source_name || '',
+                        title: visibleSources[0].metadata?.title || '',
+                        metadata: { source_count: visibleSources.length }
+                    }
+                    : null;
+
+                const persisted = await persistChatTurn(query, data.answer, {
+                    resolved_source: resolvedSource,
+                    project_summary: String(data.answer || '').substring(0, 400),
+                    userMeta: {
+                        namespaces: selectedNamespaces,
+                        approach,
+                        compare,
+                        kb_only: kbOnly,
+                        retry_from_message_id: retryMeta?.assistant_message_id || '',
+                        retry_group_id: retryMeta?.retry_group_id || ''
+                    },
+                    assistantMeta: {
+                        trace_id: data.trace_id || '',
+                        namespace: ns,
+                        parent_user_message_id: retryMeta?.parent_user_message_id || '',
+                        retry_group_id: retryMeta?.retry_group_id || ''
+                    }
+                });
+                const appended = Array.isArray(persisted?.appended_messages) ? persisted.appended_messages : [];
+                if (assistantEl && appended.length) {
+                    const storedAssistant = [...appended].reverse().find(m => String(m.role || '').toLowerCase() === 'assistant');
+                    if (storedAssistant) hydrateMessageElement(assistantEl, storedAssistant);
+                }
+                _pendingRetryContext = null;
+
+                _lastQueryState = {
+                    query,
+                    namespaces: selectedNamespaces,
+                    namespace: ns,
+                    mode,
+                    retrievalMode,
+                    topk,
+                    rerank,
+                    approach,
+                    compare,
+                    kbOnly,
+                    temperature: parseInt(document.getElementById('chat-temperature').value) / 100,
+                    threshold: parseInt(document.getElementById('chat-threshold').value) / 100
+                };
+
+                _lastAnswerEmpty = String(data.answer || '').toLowerCase().includes('nao esta disponivel');
+            } catch (err) {
+                typingEl.remove();
+                appendMessage('ai', `Erro: ${err.message}`);
+            } finally {
+                submitBtn.disabled = false;
+                chatInput.focus();
+            }
+        });
+
+        evaluateBtn?.addEventListener('click', async () => {
+            if (!attachedFiles.length) return;
+
+            if (firstMessage) {
+                chatMessages.innerHTML = '';
+                firstMessage = false;
+            }
+
+            const filesToSend = [...attachedFiles];
+            appendMessage('user', `Avaliar documento<div style="margin-top:6px">${buildFileBadges(filesToSend)}</div>`, true);
+            clearAttachments();
+
+            evaluateBtn.disabled = true;
+            const submitBtn = document.getElementById('chat-submit');
+            submitBtn.disabled = true;
+            const typingEl = appendTyping();
+
+            try {
+                const ns = document.getElementById('chat-namespace').value;
+                const fd = new FormData();
+                fd.append('namespace', ns);
+                fd.append('top_k', parseInt(document.getElementById('chat-topk').value) || 10);
+                fd.append('use_rerank', document.getElementById('chat-rerank').checked);
+                fd.append('temperature', parseInt(document.getElementById('chat-temperature').value) / 100);
+
+                if (_activeChatId) fd.append('chat_id', _activeChatId);
+                if (_activeProjectId) fd.append('project_id', _activeProjectId);
+
+                filesToSend.forEach(f => fd.append('files', f));
+
+                const res = await fetch('/api/evaluate', { method: 'POST', body: fd });
+                typingEl.remove();
+
+                const data = await safeJson(res);
+                if (!res.ok) {
+                    appendMessage('ai', `Erro: ${extractErrorDetail(data)}`);
+                    return;
+                }
+
+                const assistantEl = appendMessage('ai', data.answer, false, { traceId: data.trace_id || '', feedbackState: 'none' });
+                renderSources(data.sources);
+                const persisted = await persistChatTurn('Avaliar documento', data.answer, {
+                    userMeta: { attached_files: filesToSend.map(f => f.name) },
+                    assistantMeta: { trace_id: data.trace_id || '', namespace: document.getElementById('chat-namespace').value, response_kind: 'evaluate' }
+                });
+                const appended = Array.isArray(persisted?.appended_messages) ? persisted.appended_messages : [];
+                const storedAssistant = [...appended].reverse().find(m => String(m.role || '').toLowerCase() === 'assistant');
+                if (storedAssistant) hydrateMessageElement(assistantEl, storedAssistant);
+            } catch (err) {
+                typingEl.remove();
+                appendMessage('ai', `Erro: ${err.message}`);
+            } finally {
+                evaluateBtn.disabled = false;
+                submitBtn.disabled = false;
+                chatInput.focus();
+            }
+        });
+
+        document.getElementById('ingest-file-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const file = document.getElementById('ingest-file').files[0];
+            if (!file) {
+                showToast('Selecione um arquivo para ingestão.', 'info');
+                return;
+            }
+
+            const btn = document.getElementById('btn-upload');
+            btn.disabled = true;
+            btn.textContent = 'Indexando...';
+
+            const fd = new FormData();
+            fd.append('file', file);
+            fd.append('source_type', document.getElementById('ingest-type').value);
+            fd.append('namespace', document.getElementById('ingest-ns').value);
+            fd.append('chunk_size', document.getElementById('ingest-chunk-size').value);
+            fd.append('chunk_overlap', document.getElementById('ingest-chunk-overlap').value);
+
+            try {
+                const res = await fetch('/api/ingest/file', { method: 'POST', body: fd });
+                const data = await safeJson(res);
+                if (res.ok) addLog('success', `${data.source_name}: ${data.chunks_indexed} chunks`);
+                else addLog('error', extractErrorDetail(data));
+            } catch (err) {
+                addLog('error', err.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Indexar Arquivo';
+            }
+        });
+
+        let _discoveredLinks = [];
+
+        document.getElementById('ingest-url-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const url = document.getElementById('ingest-url').value.trim();
+            if (!url) return;
+
+            const btn = document.getElementById('btn-url-discover');
+            btn.disabled = true;
+            btn.textContent = 'Explorando...';
+
+            try {
+                const res = await fetch('/api/discover/url', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url, max_depth: 2 })
+                });
+
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                _discoveredLinks = data.links || [];
+                if (!_discoveredLinks.length) {
+                    addLog('error', 'Nenhum link encontrado');
+                    return;
+                }
+
+                const tree = document.getElementById('url-discover-tree');
+                tree.innerHTML = _discoveredLinks.map((l) => `
+                    <label class="flex items-center gap-2 py-0.5 group hover:bg-surface-700/30 rounded cursor-pointer">
+                        <input type="checkbox" checked class="url-link-cb accent-brand-500 rounded" data-url="${escapeHtml(l.url)}" onchange="urlDiscoverUpdateCount()">
+                        <span class="text-xs text-gray-400 truncate">${escapeHtml(l.path || '')}${l.title ? ' — ' + escapeHtml(l.title.substring(0, 50)) : ''}</span>
+                    </label>
+                `).join('');
+
+                document.getElementById('url-discover-count').textContent = `${_discoveredLinks.length} páginas`;
+                urlDiscoverUpdateCount();
+                document.getElementById('url-discover-panel').classList.remove('hidden');
+            } catch (err) {
+                addLog('error', err.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Explorar';
+            }
+        });
+
+        function urlDiscoverToggleAll(checked) {
+            document.querySelectorAll('.url-link-cb').forEach(cb => cb.checked = checked);
+            urlDiscoverUpdateCount();
+        }
+
+        function urlDiscoverUpdateCount() {
+            const c = document.querySelectorAll('.url-link-cb:checked').length;
+            const t = document.querySelectorAll('.url-link-cb').length;
+            document.getElementById('url-discover-selected').textContent = `${c} de ${t} selecionadas`;
+        }
+
+        function urlDiscoverCancel() {
+            document.getElementById('url-discover-panel').classList.add('hidden');
+        }
+
+        async function urlDiscoverIngest() {
+            const urls = [];
+            document.querySelectorAll('.url-link-cb:checked').forEach(cb => urls.push(cb.dataset.url));
+            if (!urls.length) return;
+
+            const ns = document.getElementById('ingest-url-ns').value;
+            const btn = document.getElementById('btn-url-ingest');
+            btn.disabled = true;
+
+            let ok = 0;
+            let fail = 0;
+
+            for (const url of urls) {
+                try {
+                    const fd = new FormData();
+                    fd.append('url', url);
+                    fd.append('namespace', ns);
+                    fd.append('chunk_size', 512);
+                    fd.append('chunk_overlap', 128);
+
+                    const res = await fetch('/api/ingest/url', { method: 'POST', body: fd });
+                    const data = await safeJson(res);
+
+                    if (res.ok) {
+                        addLog('success', `${url}: ${data.chunks_indexed} chunks`);
+                        ok++;
+                    } else {
+                        addLog('error', `${url}: ${extractErrorDetail(data)}`);
+                        fail++;
+                    }
+                } catch (err) {
+                    addLog('error', `${url}: ${err.message}`);
+                    fail++;
+                }
+
+                btn.textContent = `Indexando... (${ok + fail}/${urls.length})`;
+            }
+
+            btn.disabled = false;
+            btn.textContent = 'Indexar Selecionadas';
+            addLog('success', `${ok} URLs indexadas${fail ? ', ' + fail + ' erros' : ''}`);
+            document.getElementById('url-discover-panel').classList.add('hidden');
+        }
+
+        function addLog(type, msg) {
+            const log = document.getElementById('ingest-log');
+            const cls = type === 'success' ? 'text-emerald-400 border-emerald-500/20' : 'text-red-400 border-red-500/20';
+            log.insertAdjacentHTML('afterbegin', `
+                <div class="fade-in glow-border rounded-xl bg-surface-800/50 p-3 flex items-start gap-3 border ${cls}">
+                    <span class="text-lg">${type === 'success' ? '&#10003;' : '&#10007;'}</span>
+                    <p class="text-sm">${escapeHtml(msg)}</p>
+                </div>
+            `);
+        }
+
+        async function loadNamespaces() {
+            const list = document.getElementById('namespaces-list');
+            list.innerHTML = '<p class="text-sm text-gray-600 font-mono text-center py-4">Carregando...</p>';
+
+            try {
+                const res = await fetch('/api/namespaces');
+                const data = await safeJson(res);
+
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+                if (!data.namespaces?.length) {
+                    list.innerHTML = '<p class="text-sm text-gray-500 text-center py-8">Nenhum namespace</p>';
+                    return;
+                }
+
+                list.innerHTML = data.namespaces.map(ns => `
+                    <div class="glow-border rounded-xl bg-surface-800/50 p-4 fade-in">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="font-display font-semibold text-white">${escapeHtml(ns.namespace)}</p>
+                                <p class="text-xs font-mono text-gray-500">${Number(ns.vector_count || 0).toLocaleString('pt-BR')} vetores</p>
+                            </div>
+                            <button onclick="deleteNs('${escapeHtml(ns.namespace)}')" class="text-red-400/60 hover:text-red-400 text-sm px-3 py-1 rounded-lg hover:bg-red-500/10">Excluir</button>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (err) {
+                list.innerHTML = `<p class="text-sm text-red-400 text-center py-4">${escapeHtml(err.message)}</p>`;
+            }
+        }
+
+        async function deleteNs(ns) {
+            if (!confirm(`Excluir "${ns}"?`)) return;
+            try {
+                const res = await fetch(`/api/namespaces/${encodeURIComponent(ns)}`, { method: 'DELETE' });
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+                loadNamespaces();
+                refreshChatNamespaces();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        async function refreshChatNamespaces() {
+            try {
+                const res = await fetch('/api/namespaces');
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                const cur = chatNamespaceSelect.value || _selectedChatNamespaces[0] || 'default';
+                const items = ['default', ...(data.namespaces || []).map(ns => ns.namespace).filter(Boolean)];
+                chatNamespaceSelect.innerHTML = [...new Set(items)].map(ns => `<option value="${escapeHtml(ns)}">${escapeHtml(ns)}</option>`).join('');
+                renderNamespaceSelector(items);
+                setSelectedNamespaces(_selectedChatNamespaces.length ? _selectedChatNamespaces : [cur]);
+            } catch (err) {
+                console.warn('refreshChatNamespaces:', err.message);
+            }
+        }
+
+        async function refreshPromptNamespaces() {
+            const sel = document.getElementById('prompt-namespace');
+            try {
+                const res = await fetch('/api/namespaces');
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                const cur = sel.value;
+                sel.innerHTML = '<option value="default">default</option>';
+                (data.namespaces || []).forEach(ns => {
+                    if (ns.namespace !== 'default') {
+                        sel.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(ns.namespace)}">${escapeHtml(ns.namespace)}</option>`);
+                    }
+                });
+                if (cur) sel.value = cur;
+                loadPromptConfig();
+            } catch (_) {}
+        }
+
+        async function loadPromptConfig() {
+            const ns = document.getElementById('prompt-namespace').value;
+            const st = document.getElementById('prompt-status');
+
+            try {
+                const res = await fetch(`/api/prompts/${encodeURIComponent(ns)}`);
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                const c = data.config;
+                document.getElementById('prompt-input-guardrail').value = c?.input_guardrail || '';
+                document.getElementById('prompt-kb-only').checked = c?.kb_only || false;
+                document.getElementById('prompt-system').value = c?.system_prompt || '';
+                document.getElementById('prompt-output-guardrail').value = c?.output_guardrail || '';
+
+                st.textContent = c ? 'configurado' : 'sem config';
+                st.className = c ? 'ml-auto text-xs font-mono text-emerald-400' : 'ml-auto text-xs font-mono text-gray-600';
+            } catch (_) {
+                st.textContent = 'erro';
+                st.className = 'ml-auto text-xs font-mono text-red-400';
+            }
+        }
+
+        async function savePromptConfig() {
+            const ns = document.getElementById('prompt-namespace').value;
+            const btn = document.getElementById('btn-save-prompt');
+            const st = document.getElementById('prompt-status');
+            btn.disabled = true;
+
+            try {
+                const res = await fetch(`/api/prompts/${encodeURIComponent(ns)}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        input_guardrail: document.getElementById('prompt-input-guardrail').value,
+                        kb_only: document.getElementById('prompt-kb-only').checked,
+                        system_prompt: document.getElementById('prompt-system').value,
+                        output_guardrail: document.getElementById('prompt-output-guardrail').value
+                    })
+                });
+
+                const data = await safeJson(res);
+                if (res.ok) {
+                    st.textContent = 'salvo';
+                    st.className = 'ml-auto text-xs font-mono text-emerald-400';
+                    loadPromptConfigsList();
+                } else {
+                    st.textContent = extractErrorDetail(data);
+                    st.className = 'ml-auto text-xs font-mono text-red-400';
+                }
+            } catch (err) {
+                st.textContent = err.message;
+                st.className = 'ml-auto text-xs font-mono text-red-400';
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function deletePromptConfig() {
+            const ns = document.getElementById('prompt-namespace').value;
+            if (!confirm(`Remover config de "${ns}"?`)) return;
+
+            try {
+                const res = await fetch(`/api/prompts/${encodeURIComponent(ns)}`, { method: 'DELETE' });
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                document.getElementById('prompt-input-guardrail').value = '';
+                document.getElementById('prompt-kb-only').checked = false;
+                document.getElementById('prompt-system').value = '';
+                document.getElementById('prompt-output-guardrail').value = '';
+                loadPromptConfigsList();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        async function loadPromptConfigsList() {
+            const list = document.getElementById('prompt-configs-list');
+
+            try {
+                const res = await fetch('/api/prompts');
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                const configs = data.configs || [];
+                if (!configs.length) {
+                    list.innerHTML = '<p class="text-sm text-gray-600 font-mono text-center py-4">Nenhum namespace configurado</p>';
+                    return;
+                }
+
+                list.innerHTML = configs.map(c => {
+                    const kb = c.kb_only ? '<span class="text-[0.6rem] font-mono font-bold text-cyan-400 border border-cyan-400/30 rounded px-1.5 py-0.5">KB ONLY</span>' : '';
+                    return `
+                        <div class="glow-border rounded-xl bg-surface-800/50 p-4 fade-in cursor-pointer hover:bg-surface-700/50" onclick="document.getElementById('prompt-namespace').value='${escapeHtml(c.namespace)}';loadPromptConfig()">
+                            <div class="flex items-center gap-3">
+                                <p class="font-display font-semibold text-white">${escapeHtml(c.namespace)}</p>
+                                ${kb}
+                            </div>
+                            <p class="text-xs font-mono text-gray-500 mt-1 truncate">${escapeHtml(c.system_prompt ? c.system_prompt.substring(0, 80) + '...' : 'prompt padrão')}</p>
+                        </div>
+                    `;
+                }).join('');
+            } catch (err) {
+                list.innerHTML = `<p class="text-sm text-red-400">${escapeHtml(err.message)}</p>`;
+            }
+        }
+
+        let _currentUser = null;
+
+        async function checkSession() {
+            try {
+                const res = await fetch('/auth/check');
+                const data = await safeJson(res);
+
+                if (!data.authenticated) {
+                    window.location.href = '/login';
+                    return;
+                }
+
+                _currentUser = data.user;
+                const el = document.getElementById('header-user-info');
+                if (el) {
+                    el.textContent = _currentUser.login + (_currentUser.user_type === 'admin' ? ' [admin]' : '');
+                }
+                if (_currentUser.user_type === 'admin') {
+                    const tab = document.getElementById('tab-users');
+                    if (tab) tab.style.display = '';
+                }
+            } catch (_) {}
+        }
+
+        async function doLogout() {
+            try {
+                await fetch('/auth/logout', { method: 'POST' });
+            } catch (_) {}
+            window.location.href = '/login';
+        }
+
+        async function loadUsers() {
+            const list = document.getElementById('users-list');
+            if (!list) return;
+
+            list.innerHTML = '<p class="text-sm text-gray-600 font-mono text-center py-4">Carregando...</p>';
+
+            try {
+                const res = await fetch('/auth/users');
+                if (res.status === 403) {
+                    list.innerHTML = '<p class="text-sm text-red-400 text-center py-4">Acesso restrito</p>';
+                    return;
+                }
+                if (res.status === 401) {
+                    window.location.href = '/login';
+                    return;
+                }
+
+                const data = await safeJson(res);
+                const users = data.users || [];
+                if (!users.length) {
+                    list.innerHTML = '<p class="text-sm text-gray-500 text-center py-8">Nenhum usuário</p>';
+                    return;
+                }
+
+                list.innerHTML = users.map(u => {
+                    const isAdmin = u.user_type === 'admin';
+                    const isSelf = _currentUser && u.login === _currentUser.login;
+                    const typeBadge = isAdmin
+                        ? '<span class="text-[0.6rem] font-mono font-bold text-cyan-400 border border-cyan-400/30 rounded px-1.5 py-0.5">ADMIN</span>'
+                        : '<span class="text-[0.6rem] font-mono text-gray-500 border border-gray-600/30 rounded px-1.5 py-0.5">USUÁRIO</span>';
+                    const selfBadge = isSelf ? '<span class="text-[0.6rem] font-mono text-emerald-400/60">(você)</span>' : '';
+                    const delBtn = !isSelf ? `<button onclick="removeUser('${escapeHtml(u.login)}')" class="text-red-400/60 hover:text-red-400 text-sm px-3 py-1 rounded-lg hover:bg-red-500/10">Excluir</button>` : '';
+
+                    return `
+                        <div class="glow-border rounded-xl bg-surface-800/50 p-4 fade-in">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-9 h-9 rounded-lg bg-surface-600 flex items-center justify-center">
+                                        <span class="font-display font-bold text-sm text-brand-400">${escapeHtml(u.login.charAt(0).toUpperCase())}</span>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-2">
+                                            <p class="font-display font-semibold text-white">${escapeHtml(u.login)}</p>
+                                            ${typeBadge}
+                                            ${selfBadge}
+                                        </div>
+                                        <p class="text-xs text-gray-500 mt-0.5">${u.profile_description ? escapeHtml(u.profile_description) : '<em class="text-gray-600">sem descrição</em>'}</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <button onclick="editUser('${escapeHtml(u.login)}')" class="text-brand-400/60 hover:text-brand-400 text-sm px-3 py-1 rounded-lg hover:bg-brand-500/10">Editar</button>
+                                    ${delBtn}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } catch (err) {
+                list.innerHTML = `<p class="text-sm text-red-400 text-center py-4">${escapeHtml(err.message)}</p>`;
+            }
+        }
+
+        function showCreateUser() {
+            document.getElementById('user-form-panel').classList.remove('hidden');
+            document.getElementById('user-form-title').textContent = 'Novo Usuário';
+            document.getElementById('user-form-mode').value = 'create';
+            document.getElementById('user-form-login').value = '';
+            document.getElementById('user-form-login').disabled = false;
+            document.getElementById('user-form-type').value = 'user';
+            document.getElementById('user-form-password').value = '';
+            document.getElementById('user-form-password').required = true;
+            document.getElementById('user-form-pass-label').textContent = 'Senha';
+            document.getElementById('user-form-profile').value = '';
+            document.getElementById('user-form-submit').textContent = 'Criar Usuário';
+            document.getElementById('user-form-status').textContent = '';
+        }
+
+        async function editUser(login) {
+            try {
+                const res = await fetch('/auth/users');
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                const user = (data.users || []).find(u => u.login === login);
+                if (!user) return;
+
+                document.getElementById('user-form-panel').classList.remove('hidden');
+                document.getElementById('user-form-title').textContent = 'Editar: ' + login;
+                document.getElementById('user-form-mode').value = 'edit';
+                document.getElementById('user-form-login').value = login;
+                document.getElementById('user-form-login').disabled = true;
+                document.getElementById('user-form-type').value = user.user_type;
+                document.getElementById('user-form-password').value = '';
+                document.getElementById('user-form-password').required = false;
+                document.getElementById('user-form-pass-label').textContent = 'Nova Senha (vazio = manter)';
+                document.getElementById('user-form-profile').value = user.profile_description || '';
+                document.getElementById('user-form-submit').textContent = 'Salvar';
+                document.getElementById('user-form-status').textContent = '';
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        function hideUserForm() {
+            document.getElementById('user-form-panel').classList.add('hidden');
+        }
+
+        document.getElementById('user-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const mode = document.getElementById('user-form-mode').value;
+            const login = document.getElementById('user-form-login').value.trim();
+            const password = document.getElementById('user-form-password').value;
+            const userType = document.getElementById('user-form-type').value;
+            const profile = document.getElementById('user-form-profile').value;
+            const st = document.getElementById('user-form-status');
+
+            if (!login) {
+                st.textContent = 'Login obrigatório';
+                st.className = 'ml-auto text-xs font-mono text-red-400';
+                return;
+            }
+            if (mode === 'create' && !password) {
+                st.textContent = 'Senha obrigatória';
+                st.className = 'ml-auto text-xs font-mono text-red-400';
+                return;
+            }
+
+            document.getElementById('user-form-submit').disabled = true;
+
+            try {
+                let res;
+                if (mode === 'create') {
+                    res = await fetch('/auth/users', {
+                        method:'POST',
+                        headers:{'Content-Type':'application/json'},
+                        body: JSON.stringify({ login, password, user_type: userType, profile_description: profile })
+                    });
+                } else {
+                    const body = { user_type: userType, profile_description: profile };
+                    if (password) body.password = password;
+                    res = await fetch('/auth/users/' + encodeURIComponent(login), {
+                        method:'PUT',
+                        headers:{'Content-Type':'application/json'},
+                        body: JSON.stringify(body)
+                    });
+                }
+
+                const data = await safeJson(res);
+                if (res.ok) {
+                    hideUserForm();
+                    loadUsers();
+                } else {
+                    st.textContent = extractErrorDetail(data);
+                    st.className = 'ml-auto text-xs font-mono text-red-400';
+                }
+            } catch (err) {
+                st.textContent = err.message;
+                st.className = 'ml-auto text-xs font-mono text-red-400';
+            } finally {
+                document.getElementById('user-form-submit').disabled = false;
+            }
+        });
+
+        async function removeUser(login) {
+            if (!confirm('Excluir "' + login + '"?')) return;
+            try {
+                const res = await fetch('/auth/users/' + encodeURIComponent(login), { method:'DELETE' });
+                const data = await safeJson(res);
+                if (res.ok) loadUsers();
+                else showToast(extractErrorDetail(data), 'error');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        async function refreshSkillNamespaces() {
+            const sel = document.getElementById('skill-namespace');
+            if (!sel) return;
+
+            try {
+                const res = await fetch('/api/namespaces');
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                const cur = sel.value;
+                sel.innerHTML = '<option value="default">default</option>';
+                (data.namespaces || []).forEach(ns => {
+                    if (ns.namespace !== 'default') {
+                        sel.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(ns.namespace)}">${escapeHtml(ns.namespace)}</option>`);
+                    }
+                });
+                if (cur) sel.value = cur;
+                loadSkills();
+            } catch (_) {}
+        }
+
+        async function loadSkills() {
+            const ns = document.getElementById('skill-namespace').value;
+            const list = document.getElementById('skills-list');
+
+            if (!ns) {
+                list.innerHTML = '<p class="text-sm text-gray-600 font-mono text-center py-4">Selecione namespace</p>';
+                return;
+            }
+
+            list.innerHTML = '<p class="text-sm text-gray-600 font-mono text-center py-4">Carregando...</p>';
+
+            try {
+                const res = await fetch('/api/skills/' + encodeURIComponent(ns));
+                if (res.status === 401) {
+                    window.location.href = '/login';
+                    return;
+                }
+
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                const skills = data.skills || [];
+                if (!skills.length) {
+                    list.innerHTML = `<p class="text-sm text-gray-500 font-mono text-center py-4">Nenhum skill em "${escapeHtml(ns)}"</p>`;
+                    return;
+                }
+
+                const ti = {
+                    evaluate:{ color:'text-amber-400', bg:'bg-amber-500/15', label:'AVALIAÇÃO' },
+                    interpret:{ color:'text-cyan-400', bg:'bg-cyan-500/15', label:'INTERPRETAÇÃO' }
+                };
+
+                list.innerHTML = skills.map(s => {
+                    const t = ti[s.skill_type] || { color:'text-purple-400', bg:'bg-purple-500/15', label:String(s.skill_type || '').toUpperCase() };
+                    const pv = (s.skill_content || '').substring(0, 120).replace(/</g, '&lt;').replace(/\n/g, ' ');
+
+                    return `
+                        <div class="glow-border rounded-xl bg-surface-800/50 p-4 fade-in cursor-pointer hover:bg-surface-700/50" onclick="editSkill('${escapeHtml(s.namespace)}','${escapeHtml(s.skill_type)}')">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-3">
+                                    <span class="text-[0.6rem] font-mono font-bold ${t.color} ${t.bg} rounded px-2 py-0.5">${t.label}</span>
+                                    <div>
+                                        <p class="font-display font-semibold text-white text-sm">${escapeHtml(s.skill_name || s.skill_type)}</p>
+                                        <p class="text-xs text-gray-500 mt-0.5">${pv}${pv.length >= 120 ? '...' : ''}</p>
+                                    </div>
+                                </div>
+                                <span class="text-[0.6rem] font-mono text-gray-600">${(s.skill_content || '').length} chars</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } catch (err) {
+                list.innerHTML = `<p class="text-sm text-red-400 text-center py-4">${escapeHtml(err.message)}</p>`;
+            }
+        }
+
+        async function editSkill(ns, skillType) {
+            try {
+                const res = await fetch('/api/skills/' + encodeURIComponent(ns) + '/' + encodeURIComponent(skillType));
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                const s = data.skill;
+                if (!s) return;
+
+                document.getElementById('skill-namespace').value = ns;
+
+                if (['evaluate', 'interpret'].includes(s.skill_type)) {
+                    document.getElementById('skill-type').value = s.skill_type;
+                    document.getElementById('skill-custom-type-row').classList.add('hidden');
+                } else {
+                    document.getElementById('skill-type').value = 'custom';
+                    document.getElementById('skill-custom-type-row').classList.remove('hidden');
+                    document.getElementById('skill-custom-type').value = s.skill_type;
+                }
+
+                document.getElementById('skill-name').value = s.skill_name || '';
+                document.getElementById('skill-content').value = s.skill_content || '';
+                document.getElementById('skill-char-count').textContent = (s.skill_content || '').length + ' chars';
+                document.getElementById('skill-status').textContent = 'carregado';
+                document.getElementById('skill-status').className = 'ml-auto text-xs font-mono text-brand-400';
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        async function saveSkill() {
+            const ns = document.getElementById('skill-namespace').value;
+            const typeSelect = document.getElementById('skill-type').value;
+            const skillType = typeSelect === 'custom' ? document.getElementById('skill-custom-type').value.trim() : typeSelect;
+            const skillName = document.getElementById('skill-name').value.trim();
+            const skillContent = document.getElementById('skill-content').value;
+            const st = document.getElementById('skill-status');
+
+            if (!ns) {
+                st.textContent = 'Namespace';
+                st.className = 'ml-auto text-xs font-mono text-red-400';
+                return;
+            }
+            if (!skillType) {
+                st.textContent = 'Tipo';
+                st.className = 'ml-auto text-xs font-mono text-red-400';
+                return;
+            }
+            if (!skillContent.trim()) {
+                st.textContent = 'Conteúdo';
+                st.className = 'ml-auto text-xs font-mono text-red-400';
+                return;
+            }
+
+            const btn = document.getElementById('btn-save-skill');
+            btn.disabled = true;
+
+            try {
+                const res = await fetch('/api/skills/' + encodeURIComponent(ns) + '/' + encodeURIComponent(skillType), {
+                    method:'PUT',
+                    headers:{'Content-Type':'application/json'},
+                    body: JSON.stringify({ skill_name: skillName || skillType, skill_content: skillContent })
+                });
+
+                const data = await safeJson(res);
+                if (res.ok) {
+                    st.textContent = 'Salvo';
+                    st.className = 'ml-auto text-xs font-mono text-emerald-400';
+                    loadSkills();
+                } else {
+                    st.textContent = extractErrorDetail(data);
+                    st.className = 'ml-auto text-xs font-mono text-red-400';
+                }
+            } catch (err) {
+                st.textContent = err.message;
+                st.className = 'ml-auto text-xs font-mono text-red-400';
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function deleteSkill() {
+            const ns = document.getElementById('skill-namespace').value;
+            const typeSelect = document.getElementById('skill-type').value;
+            const skillType = typeSelect === 'custom' ? document.getElementById('skill-custom-type').value.trim() : typeSelect;
+
+            if (!ns || !skillType) return;
+            if (!confirm('Remover skill "' + skillType + '" de "' + ns + '"?')) return;
+
+            try {
+                const res = await fetch('/api/skills/' + encodeURIComponent(ns) + '/' + encodeURIComponent(skillType), { method:'DELETE' });
+                const data = await safeJson(res);
+                if (res.ok) {
+                    clearSkillForm();
+                    loadSkills();
+                } else {
+                    showToast(extractErrorDetail(data), 'error');
+                }
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        function clearSkillForm() {
+            document.getElementById('skill-type').value = 'evaluate';
+            document.getElementById('skill-custom-type-row').classList.add('hidden');
+            document.getElementById('skill-name').value = '';
+            document.getElementById('skill-content').value = '';
+            document.getElementById('skill-char-count').textContent = '0 chars';
+            document.getElementById('skill-status').textContent = '';
+        }
+
+        let _workspaceOverview = { projects: [], chats: [], runs: [], images: [], stats: {} };
+        let _activeSidebarPanel = 'projects';
+        let _activeChatId = null;
+        let _activeProjectId = null;
+        let _pendingRetryContext = null;
+        let _projectUiState = {};
+        const _sidebarCollapseKey = 'superag.sidebar.collapsed';
+
+        function isDesktopViewport() {
+            return window.matchMedia('(min-width: 900px)').matches;
+        }
+
+        function readSidebarCollapsed() {
+            return localStorage.getItem(_sidebarCollapseKey) === '1';
+        }
+
+        function setSidebarCollapsed(collapsed) {
+            document.body.classList.toggle('sidebar-collapsed', !!collapsed);
+            localStorage.setItem(_sidebarCollapseKey, collapsed ? '1' : '0');
+            const icon = document.getElementById('sidebar-toggle-icon');
+            if (icon) icon.style.transform = collapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+        }
+
+        function toggleSidebar() {
+            if (isDesktopViewport()) setSidebarCollapsed(!document.body.classList.contains('sidebar-collapsed'));
+        }
+
+        function openSidebarOnMobile() {
+            if (!isDesktopViewport()) document.body.classList.add('sidebar-mobile-open');
+        }
+
+        function closeSidebarOnMobile() {
+            document.body.classList.remove('sidebar-mobile-open');
+        }
+
+        function sidebarPanel(name) {
+            document.querySelectorAll('.sidebar-panel').forEach(p => p.classList.add('hidden'));
+            document.querySelectorAll('[data-side-panel]').forEach(b => b.classList.remove('active'));
+
+            const panel = document.getElementById('sidebar-panel-' + name);
+            const btn = document.querySelector('[data-side-panel="' + name + '"]');
+
+            if (panel) panel.classList.remove('hidden');
+            if (btn) btn.classList.add('active');
+
+            _activeSidebarPanel = name;
+            if (!isDesktopViewport()) closeSidebarOnMobile();
+        }
+
+        async function loadWorkspaceOverview(q='') {
+            try {
+                const url = q ? ('/api/workspace/search?q=' + encodeURIComponent(q)) : '/api/workspace/overview';
+                const res = await fetch(url);
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+                _workspaceOverview = data;
+                renderWorkspaceSidebar();
+            } catch (err) {
+                console.warn('loadWorkspaceOverview:', err.message);
+            }
+        }
+
+        function projectMemoryLabel(project) {
+            const mem = project.memory || {};
+            const source = mem.last_resolved_source?.source_name || '';
+            if (source) return 'Memória: ' + source;
+            const notes = (mem.notes || []).length;
+            return notes ? ('Memória: ' + notes + ' nota(s)') : 'Memória compartilhada do projeto';
+        }
+
+        function toggleProjectFolder(projectId) {
+            _projectUiState[projectId] = !_projectUiState[projectId];
+            renderWorkspaceSidebar();
+        }
+
+        async function deleteWorkspaceChat(chatId) {
+            if (!chatId) return;
+            if (!confirm('Excluir este chat?')) return;
+
+            try {
+                const res = await fetch('/api/workspace/chats/' + encodeURIComponent(chatId), { method: 'DELETE' });
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                if (_activeChatId === chatId) {
+                    _activeChatId = null;
+                    resetChatCanvas();
+                }
+
+                await loadWorkspaceOverview(document.getElementById('sidebar-search').value.trim());
+                sidebarPanel(_activeProjectId ? 'projects' : 'chats');
+            } catch (err) {
+                showToast(err.message || 'Erro ao excluir chat', 'error');
+            }
+        }
+
+        async function deleteWorkspaceProject(projectId) {
+            if (!projectId) return;
+            if (!confirm('Excluir este projeto?')) return;
+
+            try {
+                const res = await fetch('/api/workspace/projects/' + encodeURIComponent(projectId), { method: 'DELETE' });
+                const data = await safeJson(res);
+                if (!res.ok) throw new Error(extractErrorDetail(data));
+
+                if (_activeProjectId === projectId) {
+                    _activeProjectId = null;
+                    _activeChatId = null;
+                    resetChatCanvas();
+                }
+
+                await loadWorkspaceOverview(document.getElementById('sidebar-search').value.trim());
+                sidebarPanel('projects');
+            } catch (err) {
+                showToast(err.message || 'Erro ao excluir projeto', 'error');
+            }
+        }
+
+        function renderProjectCard(project) {
+            const open = _projectUiState[project.id] !== false;
+            const chats = project.chats || [];
+            const memoryLabel = projectMemoryLabel(project);
+
+            return `
+                <div class="side-card ${_activeProjectId === project.id ? 'ring-1 ring-brand-500/30' : ''}">
+                    <div class="flex items-start gap-3">
+                        <button class="folder-toggle ${open ? 'open' : ''} text-gray-500 hover:text-gray-200 mt-1" onclick="toggleProjectFolder('${project.id}')">▸</button>
+
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-start justify-between gap-2">
+                                <button class="text-left min-w-0 flex-1" onclick="selectProject('${project.id}','${escapeHtml(project.namespace || 'default')}')">
+                                    <div class="text-sm font-semibold text-white truncate">${escapeHtml(project.name)}</div>
+                                    <div class="text-[0.62rem] font-mono text-cyan-400 mt-1">${escapeHtml(project.namespace || 'default')} · ${project.chat_count || 0} chats</div>
+                                </button>
+
+                                <div class="flex items-center gap-1 shrink-0">
+                                    <button class="side-mini-btn" onclick="event.stopPropagation(); openProjectNewChat('${project.id}','${escapeHtml(project.namespace || 'default')}')">Novo chat</button>
+                                    <button class="side-danger-btn" title="Excluir projeto" onclick="event.stopPropagation(); deleteWorkspaceProject('${project.id}')">Excluir</button>
+                                </div>
+                            </div>
+
+                            <div class="text-xs text-gray-500 mt-2 leading-relaxed">${escapeHtml(project.description || 'Projeto sem descrição.')}</div>
+                            <div class="text-[0.62rem] font-mono text-gray-500 mt-2">${escapeHtml(memoryLabel)}</div>
+
+                            ${open ? `
+                                <div class="folder-children mt-3 space-y-2">
+                                    ${chats.length ? chats.map(c => `
+                                        <div class="side-list-item ${_activeChatId === c.id ? 'active' : ''}" onclick="openWorkspaceChat('${c.id}')">
+                                            <div class="flex items-start justify-between gap-2">
+                                                <div class="min-w-0 flex-1">
+                                                    <div class="text-sm font-medium text-white truncate">${escapeHtml(c.title || 'Novo chat')}</div>
+                                                    <div class="text-xs text-gray-500 mt-1 line-clamp-2">${escapeHtml(c.preview || 'Sem prévia ainda')}</div>
+                                                </div>
+                                                <div class="flex flex-col items-end gap-1 shrink-0">
+                                                    <span class="text-[0.62rem] font-mono text-brand-400">${c.message_count || 0} msgs</span>
+                                                    <button class="side-danger-btn" title="Excluir chat" onclick="event.stopPropagation(); deleteWorkspaceChat('${c.id}')">Excluir</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    `).join('') : `
+                                        <div class="sidebar-empty-copy">
+                                            Este projeto funciona como uma pasta de trabalho. Crie o primeiro chat para compartilhar memória dentro deste escopo.
+                                        </div>
+                                    `}
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderWorkspaceSidebar() {
+            const projectsEl = document.getElementById('sidebar-panel-projects');
+            const chatsEl = document.getElementById('sidebar-panel-chats');
+            const runsEl = document.getElementById('sidebar-panel-runs');
+            const imagesEl = document.getElementById('sidebar-panel-images');
+            if (!projectsEl) return;
+
+            const projects = _workspaceOverview.projects || [];
+            const standaloneChats = _workspaceOverview.chats || [];
+            const runs = _workspaceOverview.runs || [];
+            const images = _workspaceOverview.images || [];
+            const stats = _workspaceOverview.stats || {};
+
+            projectsEl.innerHTML = `
+                <div class="side-card sidebar-panel-body">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-mono text-gray-500">Projetos</span>
+                        <span class="side-chip">${stats.project_count || projects.length}</span>
+                    </div>
+                    <div class="text-xs text-gray-500 leading-relaxed mb-3">
+                        Cada projeto funciona como uma pasta operacional: múltiplos chats podem existir dentro dele e compartilhar memória contextual.
+                    </div>
+                    <div class="space-y-3">
+                        ${projects.length ? projects.map(renderProjectCard).join('') : '<div class="sidebar-empty-copy">Nenhum projeto ainda. Crie um projeto para organizar chats, imagens e memória compartilhada.</div>'}
+                    </div>
+                </div>
+            `;
+
+            chatsEl.innerHTML = `
+                <div class="side-card sidebar-panel-body">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-mono text-gray-500">Chats independentes</span>
+                        <span class="side-chip">${standaloneChats.length}</span>
+                    </div>
+                    <div class="text-xs text-gray-500 leading-relaxed mb-3">
+                        Chats fora de projeto mantêm memória própria, sem compartilhar contexto com outros projetos.
+                    </div>
+                    <div class="space-y-2">
+                        ${standaloneChats.length ? standaloneChats.map(c => `
+                            <div class="side-list-item ${_activeChatId === c.id ? 'active' : ''}" onclick="openWorkspaceChat('${c.id}')">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <div class="text-sm font-medium text-white truncate">${escapeHtml(c.title || 'Novo chat')}</div>
+                                            <span class="text-[0.62rem] font-mono text-brand-400">${escapeHtml(c.namespace || 'default')}</span>
+                                        </div>
+                                        <div class="text-xs text-gray-500 mt-1 line-clamp-2">${escapeHtml(c.preview || 'Sem prévia ainda')}</div>
+                                        <div class="mt-2 flex items-center justify-between text-[0.62rem] font-mono text-gray-600">
+                                            <span>${c.message_count || 0} msgs</span>
+                                            <span>${escapeHtml((c.updated_at || '').replace('T', ' ').replace('Z', ''))}</span>
+                                        </div>
+                                    </div>
+                                    <button class="side-danger-btn shrink-0" title="Excluir chat" onclick="event.stopPropagation(); deleteWorkspaceChat('${c.id}')">Excluir</button>
+                                </div>
+                            </div>
+                        `).join('') : '<div class="sidebar-empty-copy">Nenhum chat independente salvo.</div>'}
+                    </div>
+                </div>
+            `;
+
+            runsEl.innerHTML = `
+                <div class="side-card sidebar-panel-body">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-mono text-gray-500">Runs</span>
+                        <span class="side-chip">${runs.length}</span>
+                    </div>
+                    <div class="text-xs text-gray-500 leading-relaxed mb-3">
+                        Runs são execuções técnicas do pipeline com status, métricas de groundedness, trace e quantidade de fontes recuperadas vs. visíveis.
+                    </div>
+                    <div class="space-y-2">
+                        ${runs.length ? runs.map(r => {
+                            const status = r.blocked ? 'blocked' : (r.verification_status || 'ok');
+                            const statusColor = status === 'blocked' ? 'text-red-400' : (status === 'warning' ? 'text-amber-400' : 'text-emerald-400');
+                            const visible = r.visible_source_count ?? r.source_count ?? 0;
+                            const faith = typeof r.faithfulness === 'number' ? Math.round(r.faithfulness * 100) + '%' : '-';
+                            const rel = typeof r.answer_relevance === 'number' ? Math.round(r.answer_relevance * 100) + '%' : '-';
+                            return `
+                                <div class="side-list-item">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <div class="text-sm text-white">${escapeHtml(r.operation || 'chat')} · ${escapeHtml(r.namespace || 'default')}</div>
+                                        <span class="text-[0.62rem] font-mono ${statusColor}">${escapeHtml(status)}</span>
+                                    </div>
+                                    <div class="text-[0.62rem] font-mono text-gray-500 mt-1">trace=${escapeHtml(r.trace_id || '-')} · mode=${escapeHtml(r.retrieval_mode || 'auto')} · visible=${visible}/${r.source_count || 0}</div>
+                                    <div class="text-[0.62rem] font-mono text-gray-600 mt-1">faith=${faith} · relevance=${rel}${r.latency_ms ? ` · ${Math.round(r.latency_ms)}ms` : ''}</div>
+                                    <div class="text-xs text-gray-600 mt-1 line-clamp-2">${escapeHtml(r.answer_preview || '')}</div>
+                                </div>
+                            `;
+                        }).join('') : '<div class="sidebar-empty-copy">Nenhum run ainda. Eles aparecem conforme você conversa, avalia documentos e interpreta imagens.</div>'}
+                    </div>
+                </div>
+            `;
+
+            imagesEl.innerHTML = `
+                <div class="side-card sidebar-panel-body">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-mono text-gray-500">Biblioteca de imagens</span>
+                        <span class="side-chip">${images.length}</span>
+                    </div>
+                    <div class="text-xs text-gray-500 leading-relaxed mb-3">
+                        Imagens guardam ativos visuais associados a chats e projetos: screenshots, figuras de papers, evidências visuais e entradas para interpretação multimodal.
+                    </div>
+                    <div class="space-y-2">
+                        ${images.length ? images.map(img => `
+                            <div class="side-list-item" onclick="openWorkspaceChat('${img.chat_id || ''}')">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="text-sm font-medium text-white truncate">${escapeHtml(img.title || 'Imagem')}</div>
+                                    <span class="text-[0.62rem] font-mono text-cyan-400">${escapeHtml(img.namespace || 'default')}</span>
+                                </div>
+                                <div class="text-xs text-gray-500 mt-1">${escapeHtml(img.filename || 'sem arquivo')} · ${img.project_id ? 'em projeto' : 'chat independente'}</div>
+                                <div class="text-xs text-gray-600 mt-1 line-clamp-2">${escapeHtml(img.preview || '')}</div>
+                            </div>
+                        `).join('') : '<div class="sidebar-empty-copy">Ainda não há imagens persistidas. Envie uma imagem no chat para começar a biblioteca visual.</div>'}
+                    </div>
+                </div>
+            `;
+
+            sidebarPanel(_activeSidebarPanel || 'projects');
+        }
+
+        function resetChatCanvas() {
+            chatMessages.innerHTML = `
+                <div class="flex-1 flex items-center justify-center text-center">
+                    <div class="max-w-md">
+                        <div class="w-16 h-16 mx-auto mb-6 rounded-2xl bg-gradient-to-br from-brand-500/20 to-brand-700/20 flex items-center justify-center glow">
+                            <svg class="w-8 h-8 text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+                            </svg>
+                        </div>
+                        <h3 class="font-display font-semibold text-xl text-white mb-2">Como posso ajudar?</h3>
+                        <p class="text-gray-500 text-sm leading-relaxed">Pergunte sobre sua base de conhecimento, avalie documentos, extraia evidências e acompanhe traces do pipeline.</p>
+                    </div>
+                </div>
+            `;
+            firstMessage = true;
+            renderSources([]);
+        }
+
+        async function ensureWorkspaceChat() {
+            if (_activeChatId) return _activeChatId;
+
+            const ns = document.getElementById('chat-namespace').value || 'default';
+            const body = { title: 'Novo chat', namespace: ns, project_id: _activeProjectId };
+
+            const res = await fetch('/api/workspace/chats', {
+                method:'POST',
+                headers:{'Content-Type':'application/json'},
+                body: JSON.stringify(body)
+            });
+
+            const data = await safeJson(res);
+            if (!res.ok) {
+                throw new Error(extractErrorDetail(data, 'Erro ao criar chat'));
+            }
+
+            _activeChatId = data.chat.id;
+            if (!_activeProjectId) _activeProjectId = data.chat.project_id || null;
+
+            await loadWorkspaceOverview(document.getElementById('sidebar-search').value.trim());
+            sidebarPanel(_activeProjectId ? 'projects' : 'chats');
+            return _activeChatId;
+        }
+
+        async function persistChatTurn(userText, assistantText, meta = {}) {
+            const chatId = await ensureWorkspaceChat();
+
+            const payload = {
+                messages: [
+                    { role: 'user', content: userText, meta: { namespace: document.getElementById('chat-namespace').value, ...(meta.userMeta || {}) } },
+                    { role: 'assistant', content: assistantText, meta: meta.assistantMeta || {} },
+                ],
+                resolved_source: meta.resolved_source || null,
+                project_summary: meta.project_summary || '',
+            };
+
+            const res = await fetch('/api/workspace/chats/' + encodeURIComponent(chatId) + '/messages', {
+                method:'POST',
+                headers:{'Content-Type':'application/json'},
+                body: JSON.stringify(payload)
+            });
+
+            const data = await safeJson(res);
+            if (!res.ok) {
+                throw new Error(extractErrorDetail(data, 'Erro ao persistir histórico'));
+            }
+
+            await loadWorkspaceOverview(document.getElementById('sidebar-search').value.trim());
+            return data;
+        }
+
+        async function openWorkspaceChat(chatId) {
+            if (!chatId) return;
+
+            const res = await fetch('/api/workspace/chats/' + encodeURIComponent(chatId));
+            const data = await safeJson(res);
+            if (!res.ok) {
+                showToast(extractErrorDetail(data, 'Erro ao abrir chat'), 'error');
+                return;
+            }
+
+            const chat = data.chat;
+            _activeChatId = chat.id;
+            _activeProjectId = chat.project_id || null;
+
+            document.getElementById('chat-namespace').value = chat.namespace || 'default';
+            setSelectedNamespaces([chat.namespace || 'default']);
+
+            chatMessages.innerHTML = '';
+            firstMessage = false;
+
+            (chat.messages || []).forEach(msg => {
+                const el = appendMessage(msg.role === 'user' ? 'user' : 'ai', msg.content, false, {
+                    messageId: msg.id || '',
+                    traceId: msg.trace_id || msg.meta?.trace_id || '',
+                    feedbackState: (msg.feedback || {}).state || 'none'
+                });
+                hydrateMessageElement(el, msg);
+            });
+            if (!(chat.messages || []).length) resetChatCanvas();
+
+            await loadWorkspaceOverview(document.getElementById('sidebar-search').value.trim());
+            sidebarPanel(chat.project_id ? 'projects' : 'chats');
+            if (!isDesktopViewport()) closeSidebarOnMobile();
+        }
+
+        function selectProject(projectId, namespace) {
+            _activeProjectId = projectId;
+            const nsSel = document.getElementById('chat-namespace');
+            if (nsSel) nsSel.value = namespace || 'default';
+            setSelectedNamespaces([namespace || 'default']);
+            if (_projectUiState[projectId] === undefined) _projectUiState[projectId] = true;
+            loadWorkspaceOverview(document.getElementById('sidebar-search').value.trim());
+        }
+
+        async function openProjectNewChat(projectId, namespace) {
+            _activeProjectId = projectId;
+            _activeChatId = null;
+
+            const nsSel = document.getElementById('chat-namespace');
+            if (nsSel) nsSel.value = namespace || 'default';
+
+            setSelectedNamespaces([namespace || 'default']);
+            resetChatCanvas();
+
+            try {
+                await ensureWorkspaceChat();
+                sidebarPanel('projects');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        async function createProjectFromPrompt() {
+            const name = prompt('Nome do projeto:');
+            if (!name) return;
+
+            const description = prompt('Descrição curta do projeto:') || '';
+            const namespace = document.getElementById('chat-namespace').value || 'default';
+
+            try {
+                const res = await fetch('/api/workspace/projects', {
+                    method:'POST',
+                    headers:{'Content-Type':'application/json'},
+                    body: JSON.stringify({ name, description, namespace })
+                });
+
+                const data = await safeJson(res);
+                if (!res.ok) {
+                    throw new Error(extractErrorDetail(data, 'Erro ao criar projeto'));
+                }
+
+                _activeProjectId = data.project?.id || null;
+                await loadWorkspaceOverview();
+                sidebarPanel('projects');
+                showToast('Projeto criado com sucesso.', 'success');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        async function startNewChat() {
+            _activeProjectId = null;
+            _activeChatId = null;
+            resetChatCanvas();
+
+            try {
+                await ensureWorkspaceChat();
+                await loadWorkspaceOverview(document.getElementById('sidebar-search').value.trim());
+                sidebarPanel('chats');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        function initSidebarChrome() {
+            setSidebarCollapsed(readSidebarCollapsed());
+
+            document.getElementById('sidebar-toggle')?.addEventListener('click', toggleSidebar);
+            document.getElementById('sidebar-open-mobile')?.addEventListener('click', openSidebarOnMobile);
+            document.getElementById('sidebar-close-mobile')?.addEventListener('click', closeSidebarOnMobile);
+            document.getElementById('sidebar-backdrop')?.addEventListener('click', closeSidebarOnMobile);
+
+            window.addEventListener('resize', () => {
+                if (isDesktopViewport()) closeSidebarOnMobile();
+            });
+        }
+
+        document.querySelectorAll('[data-side-panel]').forEach(btn => {
+            btn.addEventListener('click', () => sidebarPanel(btn.dataset.sidePanel));
+        });
+
+        document.getElementById('sidebar-new-chat')?.addEventListener('click', startNewChat);
+        document.getElementById('sidebar-create-project')?.addEventListener('click', createProjectFromPrompt);
+        document.getElementById('sidebar-open-codex')?.addEventListener('click', () => {
+            sidebarPanel('codex');
+            showView('api');
+        });
+
+        document.getElementById('sidebar-search')?.addEventListener('input', (e) => {
+            loadWorkspaceOverview(e.target.value.trim());
+        });
+
+        initSidebarChrome();
+        checkSession();
+        refreshChatNamespaces();
+        loadWorkspaceOverview();
+    </script>
+</body>
+</html>

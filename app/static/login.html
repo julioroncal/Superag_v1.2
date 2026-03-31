@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SupeRAG — Login + Reconhecimento Facial</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Space+Grotesk:wght@300;400;500;600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#eef9ff', 100: '#d8f1ff', 200: '#b9e8ff', 300: '#89dbff',
+                            400: '#51c5ff', 500: '#29a7ff', 600: '#1189f5', 700: '#0a6fd4',
+                            800: '#0f5cac', 900: '#134e87', 950: '#0e3052',
+                        },
+                        surface: {
+                            900: '#0a0e17', 800: '#0f1520', 700: '#151d2e',
+                            600: '#1c2640', 500: '#243052',
+                        }
+                    },
+                    fontFamily: {
+                        mono: ['JetBrains Mono', 'monospace'],
+                        display: ['Space Grotesk', 'sans-serif'],
+                        body: ['DM Sans', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        * { box-sizing: border-box; }
+        body { background: #0a0e17; margin: 0; overflow-x: hidden; }
+        
+        /* SPLASH */
+        #splash-screen { position: fixed; inset: 0; z-index: 9999; background: linear-gradient(135deg, #0a0e17 0%, #0f1520 50%, #0e3052 100%); display: flex; flex-direction: column; align-items: center; justify-content: center; opacity: 1; transition: opacity 0.8s ease-out, transform 0.8s ease-out; }
+        #splash-screen.hide { opacity: 0; transform: scale(1.05); pointer-events: none; }
+        #splash-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+        .splash-content { position: relative; z-index: 10; text-align: center; }
+        .splash-logo { width: 100px; height: 100px; margin: 0 auto 24px; border-radius: 24px; background: linear-gradient(135deg, #29a7ff 0%, #0a6fd4 100%); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 80px rgba(41, 167, 255, 0.4); animation: logoFloat 3s ease-in-out infinite; }
+        @keyframes logoFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        .splash-title { font-family: 'Space Grotesk', sans-serif; font-size: 2.5rem; font-weight: 700; color: white; }
+        .splash-subtitle { font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; color: rgba(41, 167, 255, 0.6); text-transform: uppercase; letter-spacing: 0.2em; }
+        .splash-loader { margin-top: 48px; display: flex; gap: 8px; justify-content: center; }
+        .splash-dot { width: 10px; height: 10px; border-radius: 50%; background: #29a7ff; animation: dotPulse 1.4s ease-in-out infinite; }
+        .splash-dot:nth-child(2) { animation-delay: 0.2s; }
+        .splash-dot:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes dotPulse { 0%, 100% { transform: scale(0.6); opacity: 0.4; } 50% { transform: scale(1); opacity: 1; } }
+
+        /* LOGIN */
+        .glow { box-shadow: 0 0 60px rgba(41, 167, 255, 0.1); }
+        .glow-border { border: 1px solid rgba(41, 167, 255, 0.15); }
+        .grid-bg { background-image: radial-gradient(circle at 1px 1px, rgba(41,167,255,0.04) 1px, transparent 0); background-size: 32px 32px; }
+        .fade-in { animation: fadeIn 0.6s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+        .shake { animation: shake 0.4s ease-in-out; }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+        .pulse-ring { animation: pulseRing 3s ease-in-out infinite; }
+        @keyframes pulseRing { 0%, 100% { box-shadow: 0 0 0 0 rgba(41,167,255,0.15); } 50% { box-shadow: 0 0 0 20px rgba(41,167,255,0); } }
+        input:-webkit-autofill { -webkit-text-fill-color: #e5e7eb; -webkit-box-shadow: 0 0 0px 1000px #151d2e inset; }
+        
+        /* CAMERA */
+        .video-container { position: relative; width: 100%; aspect-ratio: 4/3; background: #0a0e17; border-radius: 12px; overflow: hidden; }
+        .video-container video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+        .video-container canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; transform: scaleX(-1); }
+        .pose-indicator { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 12px; }
+        .pose-pill { padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 500; background: #1c2640; color: #6b7280; transition: all 0.3s; }
+        .pose-pill.active { background: #29a7ff; color: white; box-shadow: 0 0 12px rgba(41, 167, 255, 0.4); }
+        .pose-pill.done { background: #10b981; color: white; }
+        .progress-bar { height: 4px; background: #1c2640; border-radius: 2px; overflow: hidden; margin-top: 12px; }
+        .progress-bar-fill { height: 100%; background: linear-gradient(90deg, #29a7ff, #10b981); width: 0%; transition: width 0.1s linear; }
+        .face-guide { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 160px; height: 200px; border: 2px dashed rgba(41, 167, 255, 0.3); border-radius: 50%; pointer-events: none; }
+        .face-guide.detected { border-color: #10b981; border-style: solid; }
+    </style>
+</head>
+<body class="font-body text-gray-200 min-h-screen grid-bg">
+
+    <!-- SPLASH -->
+    <div id="splash-screen">
+        <canvas id="splash-canvas"></canvas>
+        <div class="splash-content">
+            <div class="splash-logo">
+                <svg class="w-12 h-12 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                </svg>
+            </div>
+            <h1 class="splash-title">SupeRAG</h1>
+            <p class="splash-subtitle">Login + Reconhecimento Facial Guiado</p>
+            <div class="splash-loader"><div class="splash-dot"></div><div class="splash-dot"></div><div class="splash-dot"></div></div>
+        </div>
+    </div>
+
+    <!-- MAIN -->
+    <div id="main-content" class="hidden min-h-screen flex items-center justify-center py-8">
+        <div class="w-full max-w-md px-4 fade-in">
+            
+            <!-- LOGO -->
+            <div class="text-center mb-8">
+                <div class="relative inline-block">
+                    <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center glow pulse-ring">
+                        <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                        </svg>
+                    </div>
+                    <div id="attempt-badge" class="hidden absolute -top-1 -right-1 w-6 h-6 bg-amber-500 text-white text-xs font-bold rounded-full flex items-center justify-center">0</div>
+                </div>
+                <h1 class="font-display font-bold text-2xl text-white tracking-tight">SupeRAG</h1>
+                <p class="text-[0.65rem] font-mono text-brand-400/60 tracking-widest uppercase mt-1">Login + Reconhecimento Facial Guiado</p>
+            </div>
+
+            <!-- CARD -->
+            <div id="login-card" class="glow-border glow rounded-2xl bg-surface-800/80 backdrop-blur-sm p-8 space-y-6">
+                <div>
+                    <h2 class="font-display font-semibold text-lg text-white">Acesso ao Sistema</h2>
+                    <p id="login-hint" class="text-xs text-gray-500 mt-1">Informe suas credenciais. Se sua conta tiver biometria, a câmera será aberta.</p>
+                </div>
+
+                <div id="login-alert" class="hidden rounded-xl px-4 py-3 text-sm border" role="alert"></div>
+                
+                <div id="biometric-warning" class="hidden rounded-xl px-4 py-3 text-sm border border-amber-500/20 bg-amber-500/5">
+                    <div class="flex items-start gap-2">
+                        <svg class="w-4 h-4 text-amber-400 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                        <div>
+                            <p class="text-amber-300 font-medium">Tentativas de biometria</p>
+                            <p id="attempt-count-text" class="text-amber-400/70 text-xs mt-0.5">Você usou 0 de 3 tentativas.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="first-run-notice" class="hidden rounded-xl px-4 py-3 text-sm border border-cyan-500/20 bg-cyan-500/5">
+                    <div class="flex items-start gap-2">
+                        <svg class="w-4 h-4 text-cyan-400 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <div>
+                            <p class="text-cyan-300 font-medium">Primeiro acesso</p>
+                            <p class="text-cyan-400/70 text-xs mt-0.5">Crie o primeiro administrador.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- LOGIN FORM -->
+                <form id="login-form" class="space-y-5">
+                    <div>
+                        <label for="login-user" class="block text-xs font-mono text-gray-400 mb-2">Login</label>
+                        <input type="text" id="login-user" name="login" required autocomplete="username" autofocus class="w-full bg-surface-700 text-gray-200 rounded-xl px-4 py-3 border border-brand-500/10 focus:outline-none focus:border-brand-500/40 placeholder-gray-600 text-sm" placeholder="seu.usuario">
+                    </div>
+                    <div>
+                        <label for="login-pass" class="block text-xs font-mono text-gray-400 mb-2">Senha</label>
+                        <div class="relative">
+                            <input type="password" id="login-pass" name="password" required autocomplete="current-password" class="w-full bg-surface-700 text-gray-200 rounded-xl px-4 py-3 pr-12 border border-brand-500/10 focus:outline-none focus:border-brand-500/40 placeholder-gray-600 text-sm" placeholder="••••••••">
+                            <button type="button" id="toggle-pass" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300" tabindex="-1">
+                                <svg id="eye-off" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>
+                                <svg id="eye-on" class="w-5 h-5 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="bootstrap-token-wrap" class="hidden">
+                        <label for="bootstrap-token" class="block text-xs font-mono text-gray-400 mb-2">Bootstrap Token</label>
+                        <input type="text" id="bootstrap-token" name="bootstrap_token" autocomplete="off" class="w-full bg-surface-700 text-gray-200 rounded-xl px-4 py-3 border border-brand-500/10 focus:outline-none focus:border-brand-500/40 placeholder-gray-600 text-sm" placeholder="Token (se necessário)">
+                    </div>
+                    <button type="submit" id="login-btn" class="w-full bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-white rounded-xl px-4 py-3.5 font-medium text-sm flex items-center justify-center gap-2 disabled:opacity-50">
+                        <span id="login-btn-text">Continuar</span>
+                        <svg id="login-spinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                    </button>
+                </form>
+
+                <!-- BIOMETRIC PANEL -->
+                <div id="biometric-panel" class="hidden space-y-4">
+                    <div class="border-t border-brand-500/10 pt-4">
+                        <h3 class="font-display font-medium text-white text-sm mb-1">Reconhecimento Facial</h3>
+                        <p id="biometric-status" class="text-xs text-gray-500">Siga as instruções para validar sua identidade.</p>
+                    </div>
+                    
+                    <div class="video-container">
+                        <video id="camera-video" autoplay playsinline muted></video>
+                        <canvas id="face-canvas"></canvas>
+                        <div id="face-guide" class="face-guide"></div>
+                    </div>
+                    
+                    <div id="pose-instruction" class="text-center">
+                        <p class="text-lg font-medium text-white">Olhe para <span id="current-pose" class="text-brand-400">frente</span></p>
+                        <p class="text-xs text-gray-500 mt-1">Mantenha a posição</p>
+                    </div>
+                    
+                    <div class="pose-indicator" id="pose-pills">
+                        <span class="pose-pill" data-pose="center">Frente</span>
+                        <span class="pose-pill" data-pose="left">Esquerda</span>
+                        <span class="pose-pill" data-pose="right">Direita</span>
+                        <span class="pose-pill" data-pose="up">Cima</span>
+                        <span class="pose-pill" data-pose="down">Baixo</span>
+                    </div>
+                    
+                    <div class="progress-bar"><div id="progress-fill" class="progress-bar-fill"></div></div>
+                    
+                    <div class="flex gap-3 flex-wrap">
+                        <button id="btn-start-camera" class="flex-1 bg-brand-600 hover:bg-brand-500 text-white rounded-xl px-4 py-3 text-sm font-medium">Iniciar Câmera</button>
+                        <button id="btn-retry" class="hidden flex-1 bg-amber-600 hover:bg-amber-500 text-white rounded-xl px-4 py-3 text-sm font-medium">Tentar Novamente</button>
+                        <button id="btn-skip" class="hidden flex-1 bg-surface-600 hover:bg-surface-500 text-gray-300 rounded-xl px-4 py-3 text-sm font-medium">Entrar sem biometria</button>
+                        <button id="btn-cancel" class="flex-1 bg-surface-700 hover:bg-surface-600 text-gray-400 rounded-xl px-4 py-3 text-sm font-medium">Cancelar</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="text-center mt-6">
+                <a href="https://www.falagaiotto.com.br" target="_blank" class="text-[0.65rem] font-mono text-brand-500/40 hover:text-brand-400">falagaiotto.com.br</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- SPLASH PARTICLES -->
+    <script>
+    (function() {
+        const splash = document.getElementById('splash-screen');
+        const canvas = document.getElementById('splash-canvas');
+        const mainContent = document.getElementById('main-content');
+        if (!canvas || !splash) return;
+        const ctx = canvas.getContext('2d');
+        let particles = [];
+        const particleCount = 80;
+        const colors = ['rgba(41, 167, 255, 0.8)', 'rgba(41, 167, 255, 0.5)', 'rgba(255, 255, 255, 0.4)'];
+        function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+        window.addEventListener('resize', resize); resize();
+        for (let i = 0; i < particleCount; i++) {
+            particles.push({ x: Math.random() * canvas.width, y: Math.random() * canvas.height, r: 1 + Math.random() * 2, vx: (Math.random() - 0.5) * 0.6, vy: (Math.random() - 0.5) * 0.6, c: colors[Math.floor(Math.random() * colors.length)], pulse: Math.random() * Math.PI * 2 });
+        }
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = 'rgba(41, 167, 255, 0.05)'; ctx.lineWidth = 1;
+            for (let i = 0; i < particles.length; i++) {
+                for (let j = i + 1; j < particles.length; j++) {
+                    const dx = particles[i].x - particles[j].x, dy = particles[i].y - particles[j].y;
+                    if (Math.sqrt(dx*dx + dy*dy) < 100) { ctx.beginPath(); ctx.moveTo(particles[i].x, particles[i].y); ctx.lineTo(particles[j].x, particles[j].y); ctx.stroke(); }
+                }
+            }
+            for (let p of particles) {
+                p.x += p.vx; p.y += p.vy; p.pulse += 0.02;
+                if (p.x < 0) p.x = canvas.width; if (p.x > canvas.width) p.x = 0;
+                if (p.y < 0) p.y = canvas.height; if (p.y > canvas.height) p.y = 0;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.r + Math.sin(p.pulse) * 0.5, 0, Math.PI * 2); ctx.fillStyle = p.c; ctx.fill();
+            }
+            requestAnimationFrame(draw);
+        }
+        draw();
+        setTimeout(() => { splash.classList.add('hide'); mainContent.classList.remove('hidden'); setTimeout(() => { splash.style.display = 'none'; }, 800); }, 2500);
+    })();
+    </script>
+
+    <!-- FACIAL AUTH -->
+    <script type="module" src="/static/facial-auth.js"></script>
+</body>
+</html>
