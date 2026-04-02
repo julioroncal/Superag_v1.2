@@ -84,12 +84,12 @@ O projeto agora mantém o **BACKUP** como base, mas adiciona uma camada híbrida
 LLM_SUBCALL_PROVIDER=oss120b
 LLM_JUDGE_PROVIDER=oss20b
 
-# Endpoints Claro Hub GPUs
-OSS20B_URL=https://hub-gpus.claro.com.br/gpt20/v1/chat/completions
+# Endpoints ...
+OSS20B_URL=...
 OSS20B_MODEL=openai/gpt-oss-20b
 OSS20B_AUTH_BEARER=
 
-OSS120B_URL=https://hub-gpus.claro.com.br/gpt120/v1/chat/completions
+OSS120B_URL=...
 OSS120B_MODEL=openai/gpt-oss-120b
 OSS120B_AUTH_BEARER=
 
