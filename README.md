@@ -1,4 +1,4 @@
-# SupeRAG by Gaiotto
+# SupeRAG
 
 Sistema de Geração Aumentada por Recuperação (RAG) corporativo com agente autônomo profundo, guardrails tridimensionais, métricas estatísticas de qualidade e interface analítica completa. Construído sobre o framework **Deep Agents** (LangChain/LangGraph), com armazenamento vetorial no **Pinecone**, **reranking LLM-based**, **System Prompt Store com guardrails**, **modo KB-only**, **temperature configurável**, **descoberta e crawl de URLs**, **filtro de cosine mínimo**, **gerenciamento granular de fontes**, **prompts em PT-BR**, **Langfuse tracing com rastreio por usuário**, **métricas RAG**, **avaliação de documentos**, **interpretação de imagens**, **autenticação por API key (SHA256+salt)**, **autenticação por sessão com gestão de usuários**, **skills por namespace** e interface web completa.
 
